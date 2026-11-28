@@ -1,4 +1,4 @@
-import { WorksheetSelection } from '@compulim/spreadsheet-ui';
+import { WorksheetSelection } from '@compulim/spreadsheet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { download } from '../download.ts';
@@ -19,7 +19,7 @@ import type {
   FormattingUpdater,
   Worksheet,
   WorksheetApp
-} from '@compulim/spreadsheet-ui';
+} from '@compulim/spreadsheet';
 
 /**
  * Number of leading rows and columns that become read-only, and frozen on screen, when the lock button is pressed.

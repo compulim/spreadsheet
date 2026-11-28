@@ -1,4 +1,4 @@
-import type { Worksheet } from '@compulim/spreadsheet-ui';
+import type { Worksheet } from '@compulim/spreadsheet';
 
 class WorksheetEvent extends Event {
   readonly worksheet: Worksheet;

@@ -1,5 +1,5 @@
 import { formatValue } from './formatValue.ts';
-import type { CellValue, CellBorder, CellFormatting } from '@compulim/spreadsheet-ui';
+import type { CellValue, CellBorder, CellFormatting } from '@compulim/spreadsheet';
 
 type GetFormatting = (column: number, row: number) => Partial<CellFormatting> | undefined;
 type GetColumnSpan = (column: number, row: number) => number;

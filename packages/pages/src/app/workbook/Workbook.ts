@@ -1,5 +1,5 @@
 import { createZip, readZip } from '../zip.ts';
-import { WorksheetChangeEvent, Worksheet } from '@compulim/spreadsheet-ui';
+import { WorksheetChangeEvent, Worksheet } from '@compulim/spreadsheet';
 import { WorksheetEvent } from './WorksheetEvent.ts';
 import { MAX_WORKSHEET_NAME_LENGTH, MAX_WORKSHEETS } from './constants.ts';
 import { sanitizeWorksheetName, validateWorksheetName } from './private/worksheetName.ts';

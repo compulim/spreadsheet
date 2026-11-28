@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { Worksheet, WorksheetJSON } from '@compulim/spreadsheet-ui';
+import type { Worksheet, WorksheetJSON } from '@compulim/spreadsheet';
 
 type WorkbookContextValue = {
   /** Returns the saved JSON of the worksheet, or the JSON of the worksheet itself if never saved. */

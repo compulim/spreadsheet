@@ -25,7 +25,7 @@
   "workspaces": [
     "packages/common",
     "packages/test-harness",
-    "packages/spreadsheet-ui",
+    "packages/spreadsheet",
     "packages/integration-test",
     "packages/pages",
     "packages/pages2"

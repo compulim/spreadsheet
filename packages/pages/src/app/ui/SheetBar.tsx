@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { Worksheet } from '@compulim/spreadsheet-ui';
+import type { Worksheet } from '@compulim/spreadsheet';
 
 type SheetBarTab = {
   name: string;

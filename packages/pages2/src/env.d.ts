@@ -1,4 +1,4 @@
-import { type WorksheetApp } from '@compulim/spreadsheet-ui';
+import { type WorksheetApp } from '@compulim/spreadsheet';
 import type * as React from 'react';
 
 declare global {

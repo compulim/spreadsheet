@@ -18,7 +18,7 @@ import { ActionBar, ActionList, ActionMenu, SegmentedControl, Text, TextInput, T
 import type { RefObject } from 'react';
 import { HIGHLIGHTS } from '../highlights.ts';
 import { parseHighlight } from '../highlight.ts';
-import type { CellAlign, CellNumberFormat } from '@compulim/spreadsheet-ui';
+import type { CellAlign, CellNumberFormat } from '@compulim/spreadsheet';
 import { MarkerIcon, UnderlineIcon } from './icons.tsx';
 
 type CellStyle = 'bold' | 'italic' | 'underline' | 'strikethrough';

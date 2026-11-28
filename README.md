@@ -1,1 +1,1 @@
-# spreadsheet-ui
+# `@compulim/spreadsheet`

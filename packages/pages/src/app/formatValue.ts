@@ -1,4 +1,4 @@
-import type { CellValue } from '@compulim/spreadsheet-ui';
+import type { CellValue } from '@compulim/spreadsheet';
 
 function formatValue(value: CellValue | null | undefined): string {
   if (typeof value === 'boolean') {

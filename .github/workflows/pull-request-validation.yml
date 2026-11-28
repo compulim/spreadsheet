@@ -14,5 +14,5 @@ jobs:
         switch: [current]
     uses: compulim/workflows/.github/workflows/pull-request-validation.yml@main
     with:
-      package-name: '@compulim/spreadsheet-ui'
+      package-name: '@compulim/spreadsheet'
       switch: ${{ matrix.switch }}

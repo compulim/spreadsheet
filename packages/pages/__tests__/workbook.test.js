@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { WorksheetChangeEvent } from '@compulim/spreadsheet-ui';
+import { WorksheetChangeEvent } from '@compulim/spreadsheet';
 import { MAX_WORKSHEETS } from '../src/app/workbook/constants.ts';
 const COLUMN_COUNT = 50;
 const ROW_COUNT = 10_000;
 import { getColumnName } from '../src/app/getColumnName.ts';
 import { Workbook } from '../src/app/workbook/Workbook.ts';
-import { Worksheet } from '@compulim/spreadsheet-ui';
+import { Worksheet } from '@compulim/spreadsheet';
 import { createZip } from '../src/app/zip.ts';
 
 describe('Worksheet', () => {

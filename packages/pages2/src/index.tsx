@@ -1,5 +1,5 @@
-import '@compulim/spreadsheet-ui';
-import '@compulim/spreadsheet-ui/index.css';
+import '@compulim/spreadsheet';
+import '@compulim/spreadsheet/index.css';
 import { createRoot } from 'react-dom/client';
 import App from './ui/App.tsx';
 

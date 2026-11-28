@@ -1,4 +1,4 @@
-import { WorksheetApp } from '@compulim/spreadsheet-ui';
+import { WorksheetApp } from '@compulim/spreadsheet';
 import { memo, useEffect, useRef } from 'react';
 
 const App = memo(() => {

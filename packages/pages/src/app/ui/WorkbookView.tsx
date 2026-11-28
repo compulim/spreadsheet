@@ -7,7 +7,7 @@ import { Workbook } from '../workbook/Workbook.ts';
 import { SheetBar } from './SheetBar.tsx';
 import { useWorkbookContext } from './WorkbookProvider.tsx';
 import { WorksheetView } from './WorksheetView.tsx';
-import type { Worksheet } from '@compulim/spreadsheet-ui';
+import type { Worksheet } from '@compulim/spreadsheet';
 
 const worksheetKeys = new WeakMap<Worksheet, number>();
 let nextWorksheetKey = 0;
