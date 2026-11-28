@@ -112,7 +112,8 @@ function escapeHTML(text: string): string {
  *
  * Public members:
  * - `worksheet`: a newly constructed `Worksheet` owned by the element. The selection (`worksheet.selection`) and the
- *   undo history (`worksheet.undo()`, `worksheet.redo()`) are on the worksheet.
+ *   undo history (`worksheet.undo()`, `worksheet.redo()`) are on the worksheet. Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z
+ *   redo (Cmd on macOS).
  *
  * Attributes:
  * - `locked`: lockable rows and columns are read-only and frozen.
@@ -1414,6 +1415,14 @@ class WorksheetApp extends HTMLElement {
         if (ctrlKey && !event.altKey && key.toLowerCase() === 'a') {
           event.preventDefault();
           this.#selectKeepingScroll({ column: 0, row: 0 }, { column: this.#columnCount - 1, row: this.#rowCount - 1 });
+        } else if (ctrlKey && !event.altKey && key.toLowerCase() === 'z' && !shiftKey) {
+          // Undo, the editor handles its own undo as keystrokes inside it do not reach here.
+          event.preventDefault();
+          this.#worksheet.undo();
+        } else if (ctrlKey && !event.altKey && (key.toLowerCase() === 'y' || key.toLowerCase() === 'z')) {
+          // Redo: Ctrl+Y or Ctrl+Shift+Z.
+          event.preventDefault();
+          this.#worksheet.redo();
         } else if (key.length === 1 && !ctrlKey && !event.altKey) {
           // Printable character: start editing, replacing the content (same as Excel).
           event.preventDefault();
