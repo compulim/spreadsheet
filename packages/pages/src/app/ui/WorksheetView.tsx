@@ -387,29 +387,6 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
     [mergeSelection, toggleAlign, toggleStyle]
   );
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      // Let text fields (e.g. the cell editor) handle their own undo.
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || isTextField(event.target)) {
-        return;
-      }
-
-      const key = event.key.toLowerCase();
-
-      if (key === 'z' && !event.shiftKey) {
-        event.preventDefault();
-        undoOrRedo('undo');
-      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
-        event.preventDefault();
-        undoOrRedo('redo');
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [undoOrRedo]);
-
   const toolbarState = useMemo<ToolbarState>(() => {
     // `revision` is bumped when the worksheet or its selection changes.
     void revision;
