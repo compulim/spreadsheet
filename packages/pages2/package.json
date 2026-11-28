@@ -6,8 +6,10 @@
   "author": "",
   "type": "module",
   "scripts": {
-    "build": "esbuild ./src/index.tsx --define:IS_DEVELOPMENT=true --entry-names=[ext]/[name] --bundle --outdir=./public/static/ --target=chrome150",
-    "start": "npm run build -- --serve=5000 --servedir=./public/ --watch"
+    "build": "npm run build:esbuild && npm run build:link",
+    "build:esbuild": "esbuild ./src/index.tsx --define:IS_DEVELOPMENT=true --entry-names=[ext]/[name] --bundle --outdir=./public/static/ --target=chrome150",
+    "build:link": "mkdir --parents ./public/static/external/ && ln --force --symbolic $(npm ls @compulim/spreadsheet-ui --parseable)/dist/ ./public/static/external/spreadsheet-ui",
+    "start": "npm run build:esbuild -- --serve=5000 --servedir=./public/ --watch"
   },
   "dependencies": {
     "@compulim/spreadsheet-ui": "^0.0.0-0",

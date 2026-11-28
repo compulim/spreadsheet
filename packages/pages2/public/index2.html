@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title></title>
+    <link href="./static/external/spreadsheet-ui/index.css" rel="stylesheet" type="text/css" />
+    <script src="./static/external/spreadsheet-ui/index.mjs" type="module"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "valibot": "https://esm.sh/valibot"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <worksheet-app id="worksheet-app" style="height: 500px; width: 500px;"></worksheet-app>
+    <script type="module">
+      const worksheetApp = document.getElementById('worksheet-app');
+
+      worksheetApp?.worksheet?.edit(transaction => {
+        transaction.setValue(1, 1, 'Hello, World!');
+        transaction.setValue(1, 2, 'Aloha!');
+        transaction.setFormattings([[{ bold: true }]], 1, 1);
+        transaction.setFormattings([[{ italic: true, highlight: { background: '#f76666', color: '#000' } }]], 1, 2);
+      });
+    </script>
+  </body>
+</html>
