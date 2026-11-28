@@ -1,3 +1,5 @@
+import './index.css';
+
 export { type Highlight } from './highlight.ts';
 export {
   type BorderEdges,
@@ -27,5 +29,3 @@ export {
 export { WorksheetApp } from './WorksheetApp.ts';
 export { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
 export { type CellPosition, type CellRange, WorksheetSelection } from './WorksheetSelection.ts';
-
-import './index.css';
