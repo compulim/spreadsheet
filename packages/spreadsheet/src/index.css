@@ -77,8 +77,9 @@ spreadsheet-app *::after {
   width: var(--column-width);
 }
 
-.grid__column-header--selected,
-.grid__row-header--selected {
+/* When the grid lost focus, do not highlight the selected headers. `:where()` keeps the specificity of the selectors. */
+:where(.grid:focus-within) .grid__column-header--selected,
+:where(.grid:focus-within) .grid__row-header--selected {
   background: var(--grid-accent-light-color);
   color: var(--grid-accent-color);
   font-weight: 600;
@@ -293,8 +294,9 @@ spreadsheet-app *::after {
   z-index: 1;
 }
 
+/* When the grid lost focus, hide the active cell. */
 .grid:not(:focus-within) .grid__active {
-  border-color: #888;
+  display: none;
 }
 
 .grid__editor {
