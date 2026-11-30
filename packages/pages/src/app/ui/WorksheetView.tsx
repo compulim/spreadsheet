@@ -6,8 +6,10 @@ import { formatValue } from '../formatValue.ts';
 import { getColumnName } from '../getColumnName.ts';
 import { parseHighlight, stringifyHighlight } from '../highlight.ts';
 import { HIGHLIGHTS } from '../highlights.ts';
+import { inferValue } from '../inferValue.ts';
 import { cellsToPNG } from '../printCells.ts';
 import type { Workbook } from '../workbook/Workbook.ts';
+import { AllowedValuesDialog } from './AllowedValuesDialog.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import { useWorkbookContext } from './WorkbookProvider.tsx';
 import type { BorderPreset, CellStyle, ToolbarActions, ToolbarState } from './Toolbar.tsx';
@@ -16,6 +18,7 @@ import type {
   CellAlign,
   CellFormatting,
   CellNumberFormat,
+  CellValue,
   FormattingUpdater,
   Worksheet,
   WorksheetApp
@@ -69,6 +72,21 @@ function isFormattingAppliedToSelection(
   return hasContent || predicate(worksheet.getFormattings(activeCell.column, activeCell.row, 1, 1)[0]![0]);
 }
 
+/** Whether any selected cell has allowed values. */
+function hasAllowedValuesInSelection(worksheet: Worksheet) {
+  const { left, top, right, bottom } = worksheet.selection.range;
+
+  for (let row = top; row <= bottom; row++) {
+    for (let column = left; column <= right; column++) {
+      if (worksheet.getAllowedValues(column, row)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 /** Whether every selected cell is in a merged cell. */
 function isSelectionMerged(worksheet: Worksheet) {
   const { left, top, right, bottom } = worksheet.selection.range;
@@ -113,6 +131,10 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const [locked, setLocked] = useState(false);
   const [status, setStatus] = useState('');
+  /** Props of the allowed values dialog, `undefined` if the dialog is closed. */
+  const [allowedValuesDialog, setAllowedValuesDialog] = useState<
+    { canRemove: boolean; initialText: string; target: string } | undefined
+  >();
   /** Bumped when the worksheet of `element`, or its selection, changes. */
   const [revision, setRevision] = useState(0);
 
@@ -325,6 +347,69 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
     }
   }, [activeWorksheet, element, workbook]);
 
+  const editAllowedValues = useCallback(() => {
+    const worksheet = element.worksheet;
+    const { left, top, right, bottom } = worksheet.selection.range;
+    const { column, row } = worksheet.selection.activeCell;
+    const topLeft = `${getColumnName(left)}${top + 1}`;
+
+    // Locked cells are the leading rows and columns, the top-left cell is locked if any selected cell is locked.
+    if (lockedRef.current && (left < LOCKED_COLUMN_COUNT || top < LOCKED_ROW_COUNT)) {
+      showStatus('Some cells are locked and cannot be edited.');
+      element.focus();
+
+      return;
+    }
+
+    setAllowedValuesDialog({
+      canRemove: hasAllowedValuesInSelection(worksheet),
+      initialText: (worksheet.getAllowedValues(column, row) ?? []).map(formatValue).join('\n'),
+      target: left === right && top === bottom ? topLeft : `${topLeft}:${getColumnName(right)}${bottom + 1}`
+    });
+  }, [element, showStatus]);
+
+  /** Sets the allowed values of every selected cell, or removes them if `null`. */
+  const setAllowedValuesOfSelection = useCallback(
+    (values: readonly CellValue[] | null) => {
+      const worksheet = element.worksheet;
+      const { left, top, right, bottom } = worksheet.selection.range;
+
+      worksheet.edit(edit => {
+        for (let row = top; row <= bottom; row++) {
+          for (let column = left; column <= right; column++) {
+            edit.setAllowedValues(column, row, values);
+          }
+        }
+      });
+
+      setAllowedValuesDialog(undefined);
+      refresh();
+      element.focus();
+    },
+    [element, refresh]
+  );
+
+  const handleAllowedValuesClose = useCallback(() => {
+    setAllowedValuesDialog(undefined);
+    element.focus();
+  }, [element]);
+
+  const handleAllowedValuesRemove = useCallback(() => setAllowedValuesOfSelection(null), [setAllowedValuesOfSelection]);
+
+  const handleAllowedValuesSave = useCallback(
+    (text: string) => {
+      const values = text
+        .split(/\r?\n/u)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(inferValue);
+
+      // Saving no values removes the allowed values, so the cells can be edited freely again.
+      setAllowedValuesOfSelection(values.length ? values : null);
+    },
+    [setAllowedValuesOfSelection]
+  );
+
   const handleLockedChange = useCallback(
     (nextLocked: boolean) => {
       setLocked(nextLocked);
@@ -335,6 +420,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const toolbarActions = useMemo<ToolbarActions>(
     () => ({
+      editAllowedValues,
       merge: mergeSelection,
       open: onOpen,
       print: printSelection,
@@ -352,6 +438,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
       unformat: () => formatSelection(() => null)
     }),
     [
+      editAllowedValues,
       formatSelection,
       handleLockedChange,
       mergeSelection,
@@ -400,6 +487,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
     return {
       align: ALIGNS.find(align => isApplied(formatting => formatting?.align === align)),
+      allowedValues: !!worksheet.getAllowedValues(column, row),
       canRedo: worksheet.canRedo,
       canUndo: worksheet.canUndo,
       format: FORMATS.find(format => isApplied(formatting => formatting?.format === format)),
@@ -426,6 +514,15 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
         <Toolbar actions={toolbarActions} returnFocusRef={returnFocusRef} state={toolbarState} />
       </div>
       <div className="grid-container" onKeyDown={handleGridKeyDown} ref={gridContainerRef} />
+      {allowedValuesDialog && (
+        <AllowedValuesDialog
+          {...allowedValuesDialog}
+          onClose={handleAllowedValuesClose}
+          onRemove={handleAllowedValuesRemove}
+          onSave={handleAllowedValuesSave}
+          returnFocusRef={returnFocusRef}
+        />
+      )}
     </div>
   );
 }
