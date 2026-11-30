@@ -6,6 +6,7 @@ import type { CellFormatting, CellValue } from './Worksheet.ts';
 import { Worksheet } from './Worksheet.ts';
 import type { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
 import { type CellPosition, type CellRange, WorksheetSelection } from './WorksheetSelection.ts';
+import mathRandomString from './private/mathRandomString.ts';
 
 type RowSlot = { element: HTMLElement; header: HTMLElement; cells: HTMLElement[]; row: number };
 
@@ -119,6 +120,10 @@ function escapeHTML(text: string): string {
  * - `locked`: lockable rows and columns are read-only and frozen.
  * - `locked-column-count` and `locked-row-count`: number of lockable leading columns and rows, defaults to 0.
  *
+ * Cells with allowed values (`edit.setAllowedValues()`) show a dropdown with the values when focused. Typing filters
+ * the dropdown, ArrowUp/ArrowDown highlight a value, and clicking a value or pressing Enter or Tab selects it. Values not
+ * in the list are rejected, including on paste.
+ *
  * Events: `lockedit` (`CustomEvent` with the `{ column, row }` of the locked cell).
  */
 class WorksheetApp extends HTMLElement {
@@ -161,6 +166,15 @@ class WorksheetApp extends HTMLElement {
   #pool: RowSlot[] = [];
 
   #columnHeaders: HTMLElement[] = [];
+
+  /** Allowed values shown in the dropdown, after filtering. */
+  #dropdownValues: CellValue[] = [];
+
+  /** Index of the highlighted value in the dropdown, -1 if none. */
+  #dropdownIndex = -1;
+
+  /** Text typed in the editor to filter the dropdown, empty to show all allowed values. */
+  #dropdownFilter = '';
 
   /** Whether the editor is open, and whether arrow keys should commit ("enter" mode) or move the caret ("edit" mode). */
   #editMode = '' as '' | 'enter' | 'edit';
@@ -321,7 +335,14 @@ class WorksheetApp extends HTMLElement {
     editor.autocomplete = 'off';
     editor.hidden = true;
 
-    body.append(this.#rangeOverlay, this.#activeOverlay, editor);
+    const dropdown = (this.#dropdown = createElement('div', 'grid__dropdown'));
+
+    dropdown.id = `grid__dropdown-${mathRandomString()}`;
+    dropdown.hidden = true;
+    dropdown.setAttribute('role', 'listbox');
+    editor.setAttribute('aria-controls', dropdown.id);
+
+    body.append(this.#rangeOverlay, this.#activeOverlay, editor, dropdown);
     content.append(header, frozen, body);
     scroller.append(content);
 
@@ -345,6 +366,10 @@ class WorksheetApp extends HTMLElement {
 
     editor.addEventListener('keydown', event => this.#handleEditorKeyDown(event));
     editor.addEventListener('blur', () => this.#editMode && this.#commitEdit());
+    editor.addEventListener('input', () => {
+      this.#dropdownFilter = editor.value.trim();
+      this.#updateDropdown();
+    });
 
     new ResizeObserver(() => this.#scheduleRender()).observe(scroller);
 
@@ -365,6 +390,9 @@ class WorksheetApp extends HTMLElement {
   #activeOverlay!: HTMLElement;
 
   #editor!: HTMLInputElement;
+
+  /** Dropdown with the allowed values of the active cell. */
+  #dropdown!: HTMLElement;
 
   /**
    * Re-renders what a transaction changed.
@@ -393,6 +421,7 @@ class WorksheetApp extends HTMLElement {
       }
     }
 
+    this.#updateDropdown();
     this.#scheduleRender();
   };
 
@@ -479,6 +508,8 @@ class WorksheetApp extends HTMLElement {
     ) {
       this.#cancelEdit();
     }
+
+    this.#updateDropdown();
   }
 
   /**
@@ -1181,6 +1212,119 @@ class WorksheetApp extends HTMLElement {
 
     this.#pool.forEach(slot => slot.row !== -1 && this.#renderRowSelection(slot));
     this.#frozenRows.forEach(slot => this.#renderRowSelection(slot));
+    this.#updateDropdown();
+  }
+
+  /**
+   * Shows the dropdown below the active cell if it has allowed values and is editable, otherwise hides it. While editing,
+   * only values matching the typed text (case-insensitive) are shown.
+   */
+  #updateDropdown() {
+    const dropdown = this.#dropdown;
+
+    if (!dropdown) {
+      return;
+    }
+
+    const { column, row } = this.#worksheet.selection.activeCell;
+    const allowedValues = this.#isEditable(column, row) ? this.#worksheet.getAllowedValues(column, row) : undefined;
+
+    if (!allowedValues) {
+      this.#dropdownValues = [];
+      this.#dropdownIndex = -1;
+      dropdown.hidden = true;
+      dropdown.replaceChildren();
+      this.#editor.removeAttribute('aria-activedescendant');
+
+      return;
+    }
+
+    const filter = this.#editMode ? this.#dropdownFilter.toLowerCase() : '';
+    const values = filter
+      ? allowedValues.filter(value => formatValue(value).toLowerCase().includes(filter))
+      : allowedValues;
+    const current = this.#worksheet.getValue(column, row);
+    const exactIndex = filter ? values.findIndex(value => formatValue(value).toLowerCase() === filter) : -1;
+
+    this.#dropdownValues = values;
+    // Typing highlights the exact match or the first match. Otherwise, the current value is highlighted.
+    this.#dropdownIndex = filter
+      ? exactIndex >= 0
+        ? exactIndex
+        : values.length
+          ? 0
+          : -1
+      : values.findIndex(value => Object.is(value, current));
+
+    const end = this.#toMergeEnd({ column, row });
+    const style = dropdown.style;
+
+    style.left = `${this.#rowHeaderWidth + this.#columnOffset(column)}px`;
+    style.top = `${(end.row + 1) * this.#rowHeight}px`;
+    style.minWidth = `${this.#columnOffset(end.column + 1) - this.#columnOffset(column)}px`;
+
+    dropdown.replaceChildren(
+      ...values.map((value, index) => {
+        const option = createElement('div', 'grid__dropdown-option');
+
+        option.id = `${dropdown.id}-${index}`;
+        option.dataset['index'] = String(index);
+        option.setAttribute('role', 'option');
+        option.textContent = formatValue(value);
+
+        return option;
+      })
+    );
+
+    dropdown.hidden = !values.length;
+    this.#highlightDropdown(this.#dropdownIndex);
+  }
+
+  /** Highlights a value in the dropdown and scrolls it into view of the dropdown. */
+  #highlightDropdown(index: number) {
+    const dropdown = this.#dropdown;
+
+    this.#dropdownIndex = index;
+
+    for (const option of dropdown.children as HTMLCollectionOf<HTMLElement>) {
+      const selected = Number(option.dataset['index']) === index;
+
+      option.classList.toggle('grid__dropdown-option--highlighted', selected);
+      option.setAttribute('aria-selected', String(selected));
+
+      if (selected) {
+        // Scroll the dropdown only, `scrollIntoView()` would also scroll the grid.
+        if (option.offsetTop < dropdown.scrollTop) {
+          dropdown.scrollTop = option.offsetTop;
+        } else if (option.offsetTop + option.offsetHeight > dropdown.scrollTop + dropdown.clientHeight) {
+          dropdown.scrollTop = option.offsetTop + option.offsetHeight - dropdown.clientHeight;
+        }
+      }
+    }
+
+    index >= 0
+      ? this.#editor.setAttribute('aria-activedescendant', `${dropdown.id}-${index}`)
+      : this.#editor.removeAttribute('aria-activedescendant');
+  }
+
+  /**
+   * Returns `true` if the value can be set to the cell: the cell has no allowed values, the value is one of them, or the
+   * value is empty (clearing the cell).
+   */
+  #isAllowed(column: number, row: number, value: CellValue) {
+    const allowedValues = this.#worksheet.getAllowedValues(column, row);
+
+    return !allowedValues || value === '' || allowedValues.some(allowed => Object.is(allowed, value));
+  }
+
+  /** Sets a value from the dropdown to the active cell, discarding the pending edit. */
+  #selectDropdownValue(index: number) {
+    const value = this.#dropdownValues[index];
+    const { column, row } = this.#worksheet.selection.activeCell;
+
+    this.#cancelEdit();
+
+    value !== undefined && this.#worksheet.edit(edit => edit.setValue(column, row, value));
   }
 
   // #endregion
@@ -1321,6 +1465,14 @@ class WorksheetApp extends HTMLElement {
       Math.floor((this.clientHeight - this.#headerHeight - frozenHeight) / this.#rowHeight) - 1
     );
     const { column, row } = shiftKey ? this.#focus : this.#worksheet.selection.activeCell;
+
+    // Alt+ArrowDown on a cell with allowed values opens the editor to pick a value, same as Excel.
+    if (event.altKey && !shiftKey && !ctrlKey && key === 'ArrowDown' && this.#dropdownValues.length) {
+      event.preventDefault();
+      this.#startEdit();
+
+      return;
+    }
 
     // Alt+Arrow moves the active cell within the selection without changing the selected range.
     if (event.altKey && !shiftKey && !ctrlKey && key.startsWith('Arrow')) {
@@ -1468,6 +1620,17 @@ class WorksheetApp extends HTMLElement {
     const target = event.target as HTMLElement;
 
     if (event.button !== 0 || target === this.#editor) {
+      return;
+    }
+
+    if (target.closest('.grid__dropdown')) {
+      // Keep the focus (and the pending edit) until the value is selected.
+      event.preventDefault();
+
+      const option = target.closest<HTMLElement>('.grid__dropdown-option');
+
+      option && this.#selectDropdownValue(Number(option.dataset['index']));
+
       return;
     }
 
@@ -1637,7 +1800,7 @@ class WorksheetApp extends HTMLElement {
     // With pointer capture, the target may be the grid itself, so hit-test using coordinates.
     if (
       target !== this.#editor &&
-      !target.closest('.grid__header, .grid__row-header') &&
+      !target.closest('.grid__header, .grid__row-header, .grid__dropdown') &&
       event.clientY >= this.#body.getBoundingClientRect().top &&
       event.clientX >= this.getBoundingClientRect().left + this.#rowHeaderWidth
     ) {
@@ -1677,6 +1840,9 @@ class WorksheetApp extends HTMLElement {
 
     this.#editCell = { column, row };
     this.#editMode = initialText === undefined ? 'edit' : 'enter';
+    // Editing the current content shows all allowed values, until the user types.
+    this.#dropdownFilter = (initialText ?? '').trim();
+    this.#updateDropdown();
 
     return true;
   }
@@ -1701,10 +1867,18 @@ class WorksheetApp extends HTMLElement {
 
     const { column, row } = this.#editCell;
     const text = this.#editor.value;
+    const dropdownValue = this.#dropdownValues[this.#dropdownIndex];
 
     this.#closeEditor();
 
-    if (this.#isEditable(column, row)) {
+    if (this.#worksheet.getAllowedValues(column, row)) {
+      // Only the highlighted allowed value can be set, or the cell can be cleared. Otherwise, the edit is discarded.
+      const value = dropdownValue ?? (text.trim() ? undefined : '');
+
+      this.#isEditable(column, row) &&
+        value !== undefined &&
+        this.#worksheet.edit(edit => edit.setValue(column, row, value));
+    } else if (this.#isEditable(column, row)) {
       // Leading apostrophe forces the value to be text, same as Excel.
       // Leading "=" evaluates a simple arithmetic formula and stores only the result; invalid formulas are kept as text.
       const result = text.startsWith('=') ? calculate(text.slice(1)) : undefined;
@@ -1725,6 +1899,8 @@ class WorksheetApp extends HTMLElement {
 
     this.#editMode = '';
     this.#editor.hidden = true;
+    this.#dropdownFilter = '';
+    this.#updateDropdown();
 
     hadFocus && this.focus({ preventScroll: true });
   }
@@ -1750,6 +1926,16 @@ class WorksheetApp extends HTMLElement {
     } else if (key === 'F2') {
       event.preventDefault();
       this.#editMode = this.#editMode === 'edit' ? 'enter' : 'edit';
+    } else if ((key === 'ArrowDown' || key === 'ArrowUp') && this.#dropdownValues.length) {
+      // Highlights the next or previous allowed value.
+      event.preventDefault();
+
+      const { length } = this.#dropdownValues;
+      const index = this.#dropdownIndex;
+
+      this.#highlightDropdown(
+        key === 'ArrowDown' ? Math.min(length - 1, index + 1) : index < 0 ? length - 1 : Math.max(0, index - 1)
+      );
     } else if (this.#editMode === 'enter' && key.startsWith('Arrow')) {
       event.preventDefault();
       this.#commitEdit();
@@ -1886,8 +2072,15 @@ class WorksheetApp extends HTMLElement {
           const column = left + columnOffset;
           const row = top + rowOffset;
 
+          const value = rowValues[columnOffset % dataColumns] ?? '';
+
           if (this.#isEditable(column, row)) {
-            edit.setValue(column, row, rowValues[columnOffset % dataColumns] ?? '');
+            // Values not in the allowed values of the cell are not pasted.
+            if (!this.#isAllowed(column, row, value)) {
+              continue;
+            }
+
+            edit.setValue(column, row, value);
 
             if (formattings) {
               const formattingRow = formattings[rowOffset % dataRows];

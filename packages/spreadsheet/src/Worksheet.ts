@@ -54,7 +54,14 @@ type CellBorderChange = {
   border: boolean;
   previousBorder: boolean;
 };
-type CellChange = CellValueChange | CellFormattingChange | CellMergeChange | CellBorderChange;
+type CellAllowedValuesChange = {
+  type: 'allowedValues';
+  x: number;
+  y: number;
+  allowedValues: CellValue[] | undefined;
+  previousAllowedValues: CellValue[] | undefined;
+};
+type CellChange = CellValueChange | CellFormattingChange | CellMergeChange | CellBorderChange | CellAllowedValuesChange;
 type WorksheetChange = CellChange;
 type CellInput = CellValue | null | undefined;
 type WorksheetUndo = { undo(): WorksheetRedo };
@@ -86,6 +93,7 @@ type WorksheetEdit = {
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
+  setAllowedValues(x: number, y: number, allowedValues: readonly CellValue[] | null | undefined): void;
   mergeCells(x: number, y: number, width: number, height?: number): void;
   unmergeCells(x: number, y: number): void;
   loadCSV(text: string): void;
@@ -97,7 +105,9 @@ const NUMBER_FORMATS = ['currency', 'date', 'datetime', 'duration', 'percent'] a
 const integerSchema = pipe(number(), integer());
 const nonNegativeIntegerSchema = pipe(number(), integer(), minValue(0));
 const nonNegativeFiniteSchema = pipe(number(), finite(), minValue(0));
-const cellInputSchema = nullish(union([boolean(), pipe(number(), finite()), string()]));
+const cellValueSchema = union([boolean(), pipe(number(), finite()), string()]);
+const cellInputSchema = nullish(cellValueSchema);
+const allowedValuesInputSchema = nullish(array(cellValueSchema));
 const formattingInputSchema = nullish(
   looseObject({
     bold: optional(boolean()),
@@ -120,7 +130,7 @@ const worksheetJSONSchema = object({
     object({
       x: nonNegativeIntegerSchema,
       y: nonNegativeIntegerSchema,
-      value: union([boolean(), pipe(number(), finite()), string()]),
+      value: cellValueSchema,
       formatting: optional(formattingInputSchema)
     })
   ),
@@ -139,6 +149,15 @@ const worksheetJSONSchema = object({
       width: positiveIntegerSchema,
       height: positiveIntegerSchema
     })
+  ),
+  allowedValues: optional(
+    array(
+      object({
+        x: nonNegativeIntegerSchema,
+        y: nonNegativeIntegerSchema,
+        values: array(cellValueSchema)
+      })
+    )
   )
 });
 
@@ -222,7 +241,7 @@ function isSameSelection(
  * ```
  *
  * When the transaction ends, a single `change` event (`WorksheetChangeEvent`) is dispatched with all changes, in order.
- * Each change has a `type` (`'value'`, `'formatting'`, `'border'` or `'merge'`) and carries both the
+ * Each change has a `type` (`'value'`, `'formatting'`, `'border'`, `'merge'` or `'allowedValues'`) and carries both the
  * new and previous values, so listeners (e.g. an undo history) know exactly what was modified. If the callback throws,
  * all of its changes are rolled back and no event is dispatched.
  *
@@ -255,6 +274,11 @@ class Worksheet extends EventTarget {
    * Merged cells never overlap.
    */
   #merges: Map<number, CellMergeSize> = new Map();
+
+  /**
+   * Values the user can select for a cell, keyed by `y * columnCount + x`. Cells without allowed values are not stored.
+   */
+  #allowedValues: Map<number, readonly CellValue[]> = new Map();
 
   #columnWidths: number[];
 
@@ -905,6 +929,59 @@ class Worksheet extends EventTarget {
   }
 
   /**
+   * Returns the values the user can select for a cell, or `undefined` if the cell is free to edit.
+   */
+  getAllowedValues(x: number, y: number): CellValue[] | undefined {
+    this.#assertCell(x, y);
+
+    const allowedValues = this.#allowedValues.get(y * this.columnCount + x);
+
+    return allowedValues && [...allowedValues];
+  }
+
+  /**
+   * Sets the values the user can select for a cell, in order. Only the value of the cell is restricted, not its
+   * formatting. Strings are trimmed, empty strings and duplicates are ignored. Setting `null`, `undefined` or an empty
+   * array makes the cell free to edit again. The current value of the cell is kept as-is.
+   *
+   * Allowed values are kept when the cell is cleared. Records an `allowedValues` change if changed.
+   */
+  #setAllowedValues(x: number, y: number, allowedValues: readonly CellValue[] | null | undefined): void {
+    this.#assertCell(x, y);
+
+    if (!is(allowedValuesInputSchema, allowedValues)) {
+      throw new TypeError('Allowed values must be an array of booleans, finite numbers or strings.');
+    }
+
+    const values: CellValue[] = [];
+
+    for (let value of allowedValues || []) {
+      typeof value === 'string' && (value = value.trim());
+      value !== '' && !values.some(existing => Object.is(existing, value)) && values.push(value);
+    }
+
+    const key = y * this.columnCount + x;
+    const previous = this.#allowedValues.get(key);
+
+    if (
+      (previous?.length || 0) === values.length &&
+      values.every((value, index) => Object.is(value, previous![index]))
+    ) {
+      return;
+    }
+
+    values.length ? this.#allowedValues.set(key, Object.freeze(values)) : this.#allowedValues.delete(key);
+
+    this.#record({
+      type: 'allowedValues',
+      x,
+      y,
+      allowedValues: values.length ? [...values] : undefined,
+      previousAllowedValues: previous && [...previous]
+    });
+  }
+
+  /**
    * Returns merged cells intersecting a range (the whole worksheet by default), in no particular order. Cost is
    * proportional to the number of merged cells, not to the size of the worksheet.
    */
@@ -1091,8 +1168,8 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Serializes the worksheet into a JSON-compatible object: values, formattings, borders, merged cells and column
-   * widths. UI states (selection and undo history) are not included.
+   * Serializes the worksheet into a JSON-compatible object: values, formattings, borders, merged cells, allowed values
+   * and column widths. UI states (selection and undo history) are not included.
    */
   toJSON(): WorksheetJSON {
     const cells: WorksheetJSON['cells'] = [];
@@ -1123,6 +1200,11 @@ class Worksheet extends EventTarget {
         x: key % this.columnCount,
         y: Math.floor(key / this.columnCount),
         ...this.#merges.get(key)!
+      })),
+      allowedValues: sortedKeys(this.#allowedValues).map(key => ({
+        x: key % this.columnCount,
+        y: Math.floor(key / this.columnCount),
+        values: [...this.#allowedValues.get(key)!]
       }))
     };
   }
@@ -1145,10 +1227,14 @@ class Worksheet extends EventTarget {
    * Column widths are set after the content is loaded and are not rolled back.
    */
   #loadJSON(json: unknown): void {
-    const { cells, borders, merges, columnWidths } = parseWorksheetJSON(json);
+    const { allowedValues = [], cells, borders, merges, columnWidths } = parseWorksheetJSON(json);
 
     for (const { x, y } of this.getMerges()) {
       this.#setMerge(x, y, undefined);
+    }
+
+    for (const key of [...this.#allowedValues.keys()]) {
+      this.#setAllowedValues(key % this.columnCount, Math.floor(key / this.columnCount), undefined);
     }
 
     for (const [key, { top, left }] of [...this.#borders]) {
@@ -1179,6 +1265,10 @@ class Worksheet extends EventTarget {
       this.#setMerge(x, y, { width, height });
     }
 
+    for (const { x, y, values } of allowedValues) {
+      this.#setAllowedValues(x, y, values);
+    }
+
     (this.#transaction as { load: boolean }).load = true;
 
     columnWidths.slice(0, this.columnCount).forEach((width, x) => this.setColumnWidth(x, width));
@@ -1207,6 +1297,7 @@ class Worksheet extends EventTarget {
       setValues: this.#setValues,
       setFormattings: this.#setFormattings,
       setBorder: this.#setBorder,
+      setAllowedValues: this.#setAllowedValues,
       mergeCells: this.#mergeCells,
       unmergeCells: this.#unmergeCells,
       loadCSV: this.#loadCSV,
@@ -1319,6 +1410,8 @@ class Worksheet extends EventTarget {
           this.#setMerge(change.x, change.y, isUndo ? change.previousMerge : change.merge);
         } else if (change.type === 'formatting') {
           this.#setFormatting(change.x, change.y, isUndo ? change.previousFormatting : change.formatting);
+        } else if (change.type === 'allowedValues') {
+          this.#setAllowedValues(change.x, change.y, isUndo ? change.previousAllowedValues : change.allowedValues);
         } else {
           this.#setValue(change.x, change.y, isUndo ? change.previousValue : change.value);
         }
@@ -1344,6 +1437,8 @@ class Worksheet extends EventTarget {
         this.#setMerge(change.x, change.y, change.previousMerge);
       } else if (change.type === 'formatting') {
         this.#setFormatting(change.x, change.y, change.previousFormatting);
+      } else if (change.type === 'allowedValues') {
+        this.#setAllowedValues(change.x, change.y, change.previousAllowedValues);
       } else {
         this.#setValue(change.x, change.y, change.previousValue);
       }
@@ -1354,6 +1449,7 @@ class Worksheet extends EventTarget {
 export {
   type BorderEdges,
   type CellAlign,
+  type CellAllowedValuesChange,
   type CellBorder,
   type CellBorderChange,
   type CellChange,

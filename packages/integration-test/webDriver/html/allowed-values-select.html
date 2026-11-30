@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "valibot": "https://esm.sh/valibot@1.5.0",
+          "worksheet": "../static/js/index.mjs"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <script type="module">
+      import 'worksheet';
+    </script>
+    <worksheet-app id="spreadsheet"></worksheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const element = document.getElementById('spreadsheet');
+
+      // GIVEN: B2 only allows selecting a fruit.
+      element.worksheet.edit(edit => edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']));
+
+      // WHEN: Focus on the B2 cell.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+
+      // THEN: Should show a dropdown with all allowed values.
+      await waitFor(() =>
+        expect([...document.querySelectorAll('.grid__dropdown-option')].map(({ textContent }) => textContent)).toEqual([
+          'Apple',
+          'Banana',
+          'Cherry'
+        ])
+      );
+
+      // WHEN: Type "an".
+      await stub.EXPERIMENTAL_type('an');
+
+      // THEN: Should only show "Banana".
+      await waitFor(() =>
+        expect([...document.querySelectorAll('.grid__dropdown-option')].map(({ textContent }) => textContent)).toEqual([
+          'Banana'
+        ])
+      );
+
+      // WHEN: Press Enter.
+      // The keystrokes are from https://www.w3.org/TR/webdriver1/#keyboard-actions.
+      await stub.EXPERIMENTAL_type('\uE007');
+
+      // THEN: B2 should be "Banana".
+      await waitFor(() => expect(element.worksheet.getValue(1, 1)).toBe('Banana'));
+
+      // WHEN: Focus on the B2 cell again and click "Cherry" in the dropdown.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+      await waitFor(() => expect(document.querySelectorAll('.grid__dropdown-option')).toHaveLength(3));
+      await stub.EXPERIMENTAL_click(document.querySelectorAll('.grid__dropdown-option')[2]);
+
+      // THEN: B2 should be "Cherry".
+      await waitFor(() => expect(element.worksheet.getValue(1, 1)).toBe('Cherry'));
+
+      // WHEN: Type a value not in the list and press Enter.
+      await stub.EXPERIMENTAL_type('Durian\uE007');
+
+      // THEN: B2 should be kept as "Cherry".
+      await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 1, row: 2 }));
+      expect(element.worksheet.getValue(1, 1)).toBe('Cherry');
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>
