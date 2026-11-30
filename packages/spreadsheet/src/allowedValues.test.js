@@ -43,7 +43,7 @@ test('setAllowedValues keeps an allowed value and does not change formatting', (
   const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
 
   spreadsheet.edit(edit => {
-    edit.setValue(0, 0, 'b');
+    edit.setValues(0, 0, [['b']]);
     edit.setFormattings(0, 0, [[{ bold: true }]]);
     edit.setAllowedValues(0, 0, ['a', 'b']);
   });
@@ -52,7 +52,7 @@ test('setAllowedValues keeps an allowed value and does not change formatting', (
   assert.equal(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].bold, true);
 
   // Clearing the cell keeps the allowed values.
-  spreadsheet.edit(edit => edit.setValue(0, 0, ''));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['']]));
   assert.deepEqual(spreadsheet.getAllowedValues(0, 0), ['a', 'b']);
 });
 
@@ -60,7 +60,7 @@ test('setAllowedValues sets a value not in the list to the first allowed value',
   const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
   let changes;
 
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'x'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['x']]));
   spreadsheet.addEventListener('change', event => (changes = event.changes));
   spreadsheet.edit(edit => edit.setAllowedValues(0, 0, ['a', 'b']));
 

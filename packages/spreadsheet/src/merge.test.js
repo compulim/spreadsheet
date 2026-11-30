@@ -21,7 +21,7 @@ test('mergeCells concatenates values into the first cell and keeps its formattin
 test('a single value keeps its type', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValue(2, 0, 42));
+  spreadsheet.edit(edit => edit.setValues(2, 0, [[42]]));
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 3));
 
   assert.equal(spreadsheet.getValue(0, 0), 42);

@@ -1355,7 +1355,7 @@ class SpreadsheetApp extends HTMLElement {
 
     this.#cancelEdit();
 
-    value !== undefined && this.#spreadsheet.edit(edit => edit.setValue(column, row, value));
+    value !== undefined && this.#spreadsheet.edit(edit => edit.setValues(column, row, [[value]]));
   }
 
   // #endregion
@@ -1919,14 +1919,14 @@ class SpreadsheetApp extends HTMLElement {
       this.#isEditable(column, row) &&
         value !== undefined &&
         this.#isAllowed(column, row, value) &&
-        this.#spreadsheet.edit(edit => edit.setValue(column, row, value));
+        this.#spreadsheet.edit(edit => edit.setValues(column, row, [[value]]));
     } else if (this.#isEditable(column, row)) {
       // Leading apostrophe forces the value to be text, same as Excel.
       // Leading "=" evaluates a simple arithmetic formula and stores only the result; invalid formulas are kept as text.
       const result = text.startsWith('=') ? calculate(text.slice(1)) : undefined;
 
       this.#spreadsheet.edit(edit =>
-        edit.setValue(column, row, text.startsWith("'") ? text.slice(1) : (result ?? inferValue(text)))
+        edit.setValues(column, row, [[text.startsWith("'") ? text.slice(1) : (result ?? inferValue(text))]])
       );
     }
   }
@@ -2003,7 +2003,7 @@ class SpreadsheetApp extends HTMLElement {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
           if (this.#isEditable(column, row)) {
-            this.#isAllowed(column, row, '') && edit.setValue(column, row, '');
+            this.#isAllowed(column, row, '') && edit.setValues(column, row, [['']]);
           } else {
             skipped = true;
           }
@@ -2122,7 +2122,7 @@ class SpreadsheetApp extends HTMLElement {
               continue;
             }
 
-            edit.setValue(column, row, value);
+            edit.setValues(column, row, [[value]]);
 
             if (formattings) {
               const formattingRow = formattings[rowOffset % dataRows];

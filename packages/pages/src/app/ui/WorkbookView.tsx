@@ -51,7 +51,7 @@ function WorkbookView() {
     workbook.addEventListener('spreadsheetremove', handleChange);
     workbook.addEventListener('spreadsheetrename', handleChange);
 
-    // Expose for scripting from the browser console, e.g. `app.workbook.spreadsheets[0].edit(edit => edit.setValue(0, 0, 'Hello'))`.
+    // Expose for scripting from the browser console, e.g. `app.workbook.spreadsheets[0].edit(edit => edit.setValues(0, 0, [['Hello']]))`.
     Object.assign(globalThis, { app: { workbook } });
 
     return () => {

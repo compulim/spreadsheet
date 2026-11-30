@@ -9,7 +9,7 @@ const toJSON = value => JSON.parse(JSON.stringify(value));
 test('calling preventDefault() on the change event reverts the transaction', async () => {
   const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
 
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'keep'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['keep']]));
 
   const json = toJSON(spreadsheet.toJSON());
   const { version } = spreadsheet;
@@ -70,7 +70,7 @@ test('calling preventDefault() on the change event of undo and redo cancels them
   let prevent = false;
 
   spreadsheet.addEventListener('change', event => prevent && event.preventDefault());
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
 
   const { version } = spreadsheet;
 
@@ -106,7 +106,7 @@ test('calling preventDefault() on the change event of undo and redo cancels them
 test('calling preventDefault() on the change event of loading does not clear the history', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
   spreadsheet.addEventListener('change', event => event.preventDefault());
   spreadsheet.edit(edit => edit.loadCSV('x,y'));
 
