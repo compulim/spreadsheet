@@ -118,7 +118,7 @@ describe('Spreadsheet', () => {
 
     assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, [[1, 2], [3]])), TypeError);
     assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, [1, 2])), TypeError);
-    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, 'a')), TypeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, 'a')), RangeError);
     assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, [])), RangeError);
     assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, [[], []])), RangeError);
     assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, 1, 1, [[1]])), TypeError);
@@ -670,10 +670,10 @@ test('Spreadsheet formatting', () => {
   });
   assert.deepStrictEqual(events, [[1, 1]]);
 
-  spreadsheet.edit(edit => edit.setFormattings(1, 1, formatting => ({ ...formatting, bold: true }), 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, 1, 1, formatting => ({ ...formatting, bold: true })));
   assert.strictEqual(events.length, 1);
 
-  spreadsheet.edit(edit => edit.setFormattings(0, 0, formatting => ({ ...formatting, italic: true }), 2, 2));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, 2, 2, formatting => ({ ...formatting, italic: true })));
   assert.deepStrictEqual(
     spreadsheet.getFormattings(0, 0, 2, 2).map(row => row.map(({ italic, align }) => [italic, align])),
     [
@@ -696,7 +696,7 @@ test('Spreadsheet formatting', () => {
 
   spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: { background: '#c6efce', color: '' } }]]));
   assert.deepStrictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].highlight, { background: '#c6efce', color: '' });
-  spreadsheet.edit(edit => edit.setFormattings(0, 0, formatting => ({ ...formatting, highlight: undefined }), 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, 1, 1, formatting => ({ ...formatting, highlight: undefined })));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].highlight, undefined);
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: 1 }]])), TypeError);
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: 'green' }]])), TypeError);
@@ -708,12 +708,13 @@ test('Spreadsheet formatting', () => {
 
   spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ format: 'currency' }]]));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].format, 'currency');
-  spreadsheet.edit(edit => edit.setFormattings(0, 0, formatting => ({ ...formatting, format: undefined }), 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, 1, 1, formatting => ({ ...formatting, format: undefined })));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].format, undefined);
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ format: 'scientific' }]])), TypeError);
 
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, () => null)), RangeError);
-  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, () => null, 1, -1)), RangeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, 1, 1, [[{ bold: true }]])), TypeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, 1, -1, () => null)), RangeError);
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [])), RangeError);
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[]])), RangeError);
   assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[null], [null, null]])), TypeError);
@@ -724,7 +725,7 @@ test('Spreadsheet formatting is not kept on empty cells', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
 
   spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
-  spreadsheet.edit(edit => edit.setFormattings(0, 0, () => ({ bold: true }), 2, 1));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, 2, 1, () => ({ bold: true })));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].bold, true);
   assert.strictEqual(spreadsheet.getFormattings(1, 0, 1, 1)[0][0].bold, false);
 

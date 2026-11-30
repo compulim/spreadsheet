@@ -226,7 +226,7 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
       const spreadsheet = element.spreadsheet;
       const { left, top, right, bottom } = spreadsheet.selection.range;
 
-      spreadsheet.edit(edit => edit.setFormattings(left, top, updater, right - left + 1, bottom - top + 1));
+      spreadsheet.edit(edit => edit.setFormattings(left, top, right - left + 1, bottom - top + 1, updater));
       refresh();
       element.focus();
     },

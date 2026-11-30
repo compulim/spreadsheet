@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Renamed `<worksheet-app>` to `<spreadsheet-app>`, and `Worksheet*` to `Spreadsheet*` (e.g. `Worksheet` to `Spreadsheet`, `WorksheetApp` to `SpreadsheetApp`, `WorksheetChangeEvent` to `SpreadsheetChangeEvent`), including properties such as `SpreadsheetApp.spreadsheet` and `SpreadsheetChangeEvent.spreadsheet`
-- `edit.setFormattings()` takes the position first: `setFormattings(x, y, formattings)` or `setFormattings(x, y, updater, width, height)`, instead of `setFormattings(formattingsOrUpdater, x?, y?, width?, height?)`
+- `edit.setFormattings()` takes the position first: `setFormattings(x, y, formattings)` or `setFormattings(x, y, width, height, updater)`, instead of `setFormattings(formattingsOrUpdater, x?, y?, width?, height?)`
 - `edit.setValues()` takes the position first: `setValues(x, y, values)` or `setValues(x, y, width, height, updater)`, instead of `setValues(valuesOrUpdater, x?, y?, width?, height?)`
 - `edit.setValues()` and `edit.setFormattings()` take the size of the range from the 2D array, which must have at least one row and one column, and all rows of the same length, otherwise a `TypeError` (jagged or not a 2D array) or `RangeError` (empty) is thrown
 - `edit.setBorder()` takes the range as arguments: `setBorder(x, y, width, height, edges, value?)`, instead of `setBorder({ x?, y?, width?, height? }, edges, value?)`; pass `undefined` to span whole rows or columns

@@ -80,7 +80,7 @@ type SpreadsheetEdit = {
   setValues(x: number, y: number, values: CellInput[][]): void;
   setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
   setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
-  setFormattings(x: number, y: number, updater: FormattingUpdater, width: number, height: number): void;
+  setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
   setBorder(
     x: number | undefined,
     y: number | undefined,
@@ -658,30 +658,26 @@ class Spreadsheet extends EventTarget {
    * Alternatively, sets every cell of a range with an updater function `(value, x, y) => nextValue`, e.g.
    * `setValues(x, y, width, height, () => '')` clears the range.
    */
-  #setValues(
-    x: number,
-    y: number,
-    ...args: [values: CellInput[][]] | [width: number, height: number, updater: CellUpdater]
-  ): void {
+  #setValues(x: number, y: number, values: CellInput[][]): void;
+  #setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
+  #setValues(x: number, y: number, width: CellInput[][] | number, height?: number, updater?: CellUpdater): void {
     this.#assertCell(x, y);
 
-    if (args.length < 3) {
-      const [values] = args as [CellInput[][]];
+    if (Array.isArray(width)) {
+      const values = width;
 
       this.#assertGrid(values, 'Values');
       this.#forEachCell(x, y, values[0]!.length, values.length, (cellX, cellY) =>
         this.#setValue(cellX, cellY, values[cellY - y]![cellX - x])
       );
     } else {
-      const [width, height, updater] = args as [number, number, CellUpdater];
-
-      this.#assertSize(width, height);
+      this.#assertSize(width, height!);
 
       if (typeof updater !== 'function') {
         throw new TypeError('Updater must be a function.');
       }
 
-      this.#forEachCell(x, y, width, height, (cellX, cellY) => this.#setValue(cellX, cellY, updater));
+      this.#forEachCell(x, y, width, height!, (cellX, cellY) => this.#setValue(cellX, cellY, updater));
     }
   }
 
@@ -918,32 +914,34 @@ class Spreadsheet extends EventTarget {
    * one row and one column, and all rows must have the same length. Formattings outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(formatting, x, y) => nextFormatting`, e.g.
-   * `setFormattings(x, y, () => null, width, height)` removes formatting of the range.
-   *
-   * @param width Width of the range, required with an updater function.
-   * @param height Height of the range, required with an updater function.
+   * `setFormattings(x, y, width, height, () => null)` removes formatting of the range.
    */
+  #setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
+  #setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
   #setFormattings(
     x: number,
     y: number,
-    formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    width?: number,
-    height?: number
+    width: FormattingInput[][] | number,
+    height?: number,
+    updater?: FormattingUpdater
   ): void {
     this.#assertCell(x, y);
 
-    if (typeof formattingsOrUpdater === 'function') {
-      this.#assertSize(width!, height!);
-      this.#forEachCell(x, y, width!, height!, (cellX, cellY) =>
-        this.#setFormatting(cellX, cellY, formattingsOrUpdater)
-      );
-    } else {
-      const formattings = formattingsOrUpdater;
+    if (Array.isArray(width)) {
+      const formattings = width;
 
       this.#assertGrid(formattings, 'Formattings');
       this.#forEachCell(x, y, formattings[0]!.length, formattings.length, (cellX, cellY) =>
         this.#setFormatting(cellX, cellY, formattings[cellY - y]![cellX - x])
       );
+    } else {
+      this.#assertSize(width, height!);
+
+      if (typeof updater !== 'function') {
+        throw new TypeError('Updater must be a function.');
+      }
+
+      this.#forEachCell(x, y, width, height!, (cellX, cellY) => this.#setFormatting(cellX, cellY, updater));
     }
   }
 
