@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "valibot": "https://esm.sh/valibot@1.5.0",
+          "worksheet": "../static/js/index.mjs"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+    <style>
+      /* Hide the blinking caret to make screenshots stable. */
+      .grid__editor {
+        caret-color: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import 'worksheet';
+    </script>
+    <worksheet-app id="spreadsheet"></worksheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const element = document.getElementById('spreadsheet');
+      const editor = document.querySelector('.grid__editor');
+
+      // GIVEN: B2 has content, and D2..E3 is a merged cell with content.
+      element.worksheet.edit(edit => {
+        edit.setValue(1, 1, 'Hgjy');
+        edit.setValue(3, 1, 'Hgjy');
+        edit.mergeCells(3, 1, 4, 2);
+      });
+
+      // WHEN: Focus on the B2 cell.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+      await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 1, row: 1 }));
+
+      // THEN: Should match snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Press F2 to enter edit mode.
+      // The keystrokes are from https://www.w3.org/TR/webdriver1/#keyboard-actions.
+      await stub.EXPERIMENTAL_type('\uE032');
+      await waitFor(() => expect(editor.hidden).toBe(false));
+
+      // THEN: Should show the content at the same position as in the cell, should match the first snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Press Escape, then focus on the merged D2 cell.
+      await stub.EXPERIMENTAL_type('\uE00C');
+      await waitFor(() => expect(editor.hidden).toBe(true));
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--d2'));
+      await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 3, row: 1 }));
+
+      // THEN: Should match snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Press F2 to enter edit mode.
+      await stub.EXPERIMENTAL_type('\uE032');
+      await waitFor(() => expect(editor.hidden).toBe(false));
+
+      // THEN: Should show the content in the first row of the merged cell, should match the third snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>
