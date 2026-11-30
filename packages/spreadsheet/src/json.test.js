@@ -47,7 +47,7 @@ test('loadJSON replaces existing content', () => {
 
   spreadsheet.edit(edit => {
     edit.setValues(0, 10, [['x', 'y', 'z']]);
-    edit.setBorder(7, 7, undefined, undefined, new Set(['outside']));
+    edit.setBorder(7, 7, 1, 1, new Set(['outside']));
     edit.mergeCells(8, 8, 2);
   });
 

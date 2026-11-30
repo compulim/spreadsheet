@@ -82,10 +82,37 @@ type SpreadsheetEdit = {
   setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
   setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
   setBorder(
-    x: number | undefined,
-    y: number | undefined,
-    width: number | undefined,
-    height: number | undefined,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    edges: ReadonlySet<BorderEdges>,
+    value?: boolean
+  ): void;
+  /** `width` must be `Infinity` when `x` is `undefined`. */
+  setBorder(
+    x: undefined,
+    y: number,
+    width: number,
+    height: number,
+    edges: ReadonlySet<BorderEdges>,
+    value?: boolean
+  ): void;
+  /** `height` must be `Infinity` when `y` is `undefined`. */
+  setBorder(
+    x: number,
+    y: undefined,
+    width: number,
+    height: number,
+    edges: ReadonlySet<BorderEdges>,
+    value?: boolean
+  ): void;
+  /** `width` and `height` must be `Infinity` when `x` and `y` are `undefined`. */
+  setBorder(
+    x: undefined,
+    y: undefined,
+    width: number,
+    height: number,
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
@@ -747,9 +774,10 @@ class Spreadsheet extends EventTarget {
    * - `'outside'`: all four sides of the range.
    * - `'inside'`: between cells inside the range.
    *
-   * Pass `undefined` as `x` (and `width`) to span whole rows, `undefined` as `y` (and `height`) to span whole columns.
-   * `width` and `height` default to 1 when `x` or `y` is set. For example, `setBorder(2, undefined, undefined,
-   * undefined, edges)` is column C and `setBorder(undefined, 4, undefined, undefined, edges)` is row 5.
+   * Pass `Infinity` as `width` to span to the end of the rows, `Infinity` as `height` to span to the end of the
+   * columns. `x` and `y` can be `undefined` (same as `0`) only when `width` and `height` are `Infinity` respectively.
+   * For example, `setBorder(1, undefined, 2, Infinity, edges)` is columns B to C and
+   * `setBorder(undefined, 4, Infinity, 1, edges)` is row 5.
    *
    * The right and bottom borders are stored as the left border of the cell on the right and the top border of the
    * cell below, and are ignored on the last column and row.
@@ -763,20 +791,28 @@ class Spreadsheet extends EventTarget {
   #setBorder(
     x: number | undefined,
     y: number | undefined,
-    width: number | undefined,
-    height: number | undefined,
+    width: number,
+    height: number,
     edges: ReadonlySet<BorderEdges>,
     value: boolean = true
   ): void {
-    width === undefined || this.#assertWidth(width);
-    height === undefined || this.#assertHeight(height);
+    width === Infinity || this.#assertWidth(width);
+    height === Infinity || this.#assertHeight(height);
+
+    if (x === undefined && width !== Infinity) {
+      throw new RangeError('Width must be Infinity when X is undefined.');
+    } else if (y === undefined && height !== Infinity) {
+      throw new RangeError('Height must be Infinity when Y is undefined.');
+    }
 
     const left = x ?? 0;
     const top = y ?? 0;
-    const right = left + (width ?? (x === undefined ? this.columnCount : 1)) - 1;
-    const bottom = top + (height ?? (y === undefined ? this.rowCount : 1)) - 1;
 
     this.#assertCell(left, top);
+
+    const right = width === Infinity ? this.columnCount - 1 : left + width - 1;
+    const bottom = height === Infinity ? this.rowCount - 1 : top + height - 1;
+
     this.#assertCell(right, bottom);
 
     const set = new Set(edges);

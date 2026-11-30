@@ -290,7 +290,7 @@ describe('Spreadsheet', () => {
         spreadsheet.edit(edit => {
           edit.setValue(0, 0, 'changed');
           edit.setFormattings(0, 0, [[{ bold: true }]]);
-          edit.setBorder(0, 0, undefined, undefined, new Set(['outside']));
+          edit.setBorder(0, 0, 1, 1, new Set(['outside']));
           edit.mergeCells(0, 0, 2);
           throw new Error('oops');
         }),
@@ -583,9 +583,13 @@ describe('Spreadsheet borders', () => {
 
     assert.throws(() => spreadsheet.edit(edit => edit.setBorder(0, 0, 0, 1, new Set(['left']))), RangeError);
     assert.throws(() => spreadsheet.edit(edit => edit.setBorder(0, 0, 1, 0, new Set(['left']))), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setBorder(0, 0, undefined, 1, new Set(['left']))), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setBorder(undefined, 0, 1, 1, new Set(['left']))), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setBorder(0, undefined, 1, 1, new Set(['left']))), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setBorder(0, 0, -Infinity, 1, new Set(['left']))), RangeError);
 
-    spreadsheet.edit(edit => edit.setBorder(2, undefined, undefined, undefined, new Set(['left'])));
-    spreadsheet.edit(edit => edit.setBorder(2, undefined, undefined, undefined, new Set(['right'])));
+    spreadsheet.edit(edit => edit.setBorder(2, undefined, 1, Infinity, new Set(['left'])));
+    spreadsheet.edit(edit => edit.setBorder(2, 0, 1, Infinity, new Set(['right'])));
     assert.deepEqual(spreadsheet.getBorder(2, 0), {
       ...none,
       left: true,
@@ -597,8 +601,8 @@ describe('Spreadsheet borders', () => {
       right: true
     });
 
-    spreadsheet.edit(edit => edit.setBorder(undefined, 4, undefined, undefined, new Set(['top'])));
-    spreadsheet.edit(edit => edit.setBorder(undefined, 4, undefined, undefined, new Set(['bottom'])));
+    spreadsheet.edit(edit => edit.setBorder(undefined, 4, Infinity, 1, new Set(['top'])));
+    spreadsheet.edit(edit => edit.setBorder(0, 4, Infinity, 1, new Set(['bottom'])));
     assert.deepEqual(spreadsheet.getBorder(0, 4), {
       ...none,
       top: true,
@@ -611,19 +615,36 @@ describe('Spreadsheet borders', () => {
     });
   });
 
+  test('Infinity spans to the end of the rows and columns', () => {
+    const spreadsheet = new Spreadsheet({ columnCount: 4, rowCount: 4 });
+
+    spreadsheet.edit(edit => edit.setBorder(1, undefined, 2, Infinity, new Set(['outside'])));
+    assert.deepEqual(spreadsheet.getBorder(1, 0), { ...none, top: true, left: true });
+    assert.deepEqual(spreadsheet.getBorder(2, 3), { ...none, right: true });
+    assert.deepEqual(spreadsheet.getBorder(0, 0), { ...none, right: true });
+
+    spreadsheet.edit(edit => edit.setBorder(2, 2, Infinity, Infinity, new Set(['inside'])));
+    assert.deepEqual(spreadsheet.getBorder(3, 3), { ...none, top: true, left: true });
+
+    spreadsheet.edit(edit =>
+      edit.setBorder(undefined, undefined, Infinity, Infinity, new Set(['outside', 'inside']), false)
+    );
+    assert.deepEqual(spreadsheet.getBorder(2, 2), none);
+  });
+
   test('right and bottom are shared with the next cell, and skipped on the last column and row', () => {
     const spreadsheet = new Spreadsheet();
     const lastX = spreadsheet.columnCount - 1;
     const lastY = spreadsheet.rowCount - 1;
 
-    spreadsheet.edit(edit => edit.setBorder(0, 0, undefined, undefined, new Set(['right', 'bottom'])));
+    spreadsheet.edit(edit => edit.setBorder(0, 0, 1, 1, new Set(['right', 'bottom'])));
     assert.deepEqual(spreadsheet.getBorder(1, 0), { ...none, left: true });
     assert.deepEqual(spreadsheet.getBorder(0, 1), { ...none, top: true });
 
-    spreadsheet.edit(edit => edit.setBorder(1, 0, undefined, undefined, new Set(['left']), false));
+    spreadsheet.edit(edit => edit.setBorder(1, 0, 1, 1, new Set(['left']), false));
     assert.deepEqual(spreadsheet.getBorder(0, 0), { ...none, bottom: true });
 
-    spreadsheet.edit(edit => edit.setBorder(lastX, lastY, undefined, undefined, new Set(['right', 'bottom'])));
+    spreadsheet.edit(edit => edit.setBorder(lastX, lastY, 1, 1, new Set(['right', 'bottom'])));
     assert.deepEqual(spreadsheet.getBorder(lastX, lastY), none);
   });
 });
