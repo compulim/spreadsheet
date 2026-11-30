@@ -2,22 +2,22 @@ import { PageLayout } from '@primer/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { download } from '../download.ts';
-import { MAX_WORKSHEETS } from '../workbook/constants.ts';
+import { MAX_SPREADSHEETS } from '../workbook/constants.ts';
 import { Workbook } from '../workbook/Workbook.ts';
 import { SheetBar } from './SheetBar.tsx';
 import { useWorkbookContext } from './WorkbookProvider.tsx';
-import { WorksheetView } from './WorksheetView.tsx';
-import type { Worksheet } from '@compulim/spreadsheet';
+import { SpreadsheetView } from './SpreadsheetView.tsx';
+import type { Spreadsheet } from '@compulim/spreadsheet';
 
-const worksheetKeys = new WeakMap<Worksheet, number>();
-let nextWorksheetKey = 0;
+const spreadsheetKeys = new WeakMap<Spreadsheet, number>();
+let nextSpreadsheetKey = 0;
 
-/** Returns a unique key of the worksheet, for remounting `WorksheetView`. */
-function getWorksheetKey(worksheet: Worksheet): number {
-  let key = worksheetKeys.get(worksheet);
+/** Returns a unique key of the spreadsheet, for remounting `SpreadsheetView`. */
+function getSpreadsheetKey(spreadsheet: Spreadsheet): number {
+  let key = spreadsheetKeys.get(spreadsheet);
 
   if (key === undefined) {
-    worksheetKeys.set(worksheet, (key = nextWorksheetKey++));
+    spreadsheetKeys.set(spreadsheet, (key = nextSpreadsheetKey++));
   }
 
   return key;
@@ -26,48 +26,48 @@ function getWorksheetKey(worksheet: Worksheet): number {
 function createWorkbook() {
   const workbook = new Workbook();
 
-  workbook.addWorksheet();
+  workbook.addSpreadsheet();
 
   return workbook;
 }
 
-/** A workbook, showing its active worksheet with toolbar, and a sheet bar to switch between worksheets. */
+/** A workbook, showing its active spreadsheet with toolbar, and a sheet bar to switch between spreadsheets. */
 function WorkbookView() {
   const [workbook, setWorkbookState] = useState(createWorkbook);
-  const [activeWorksheet, setActiveWorksheet] = useState<Worksheet | undefined>(() => workbook.worksheets[0]);
-  /** Bumped when worksheets of the workbook are added, removed or renamed. */
+  const [activeSpreadsheet, setActiveSpreadsheet] = useState<Spreadsheet | undefined>(() => workbook.spreadsheets[0]);
+  /** Bumped when spreadsheets of the workbook are added, removed or renamed. */
   const [tabsRevision, setTabsRevision] = useState(0);
 
   const { flush } = useWorkbookContext();
-  const activeWorksheetRef = useRef(activeWorksheet);
+  const activeSpreadsheetRef = useRef(activeSpreadsheet);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  activeWorksheetRef.current = activeWorksheet;
+  activeSpreadsheetRef.current = activeSpreadsheet;
 
   useEffect(() => {
     const handleChange = () => setTabsRevision(revision => revision + 1);
 
-    workbook.addEventListener('worksheetadd', handleChange);
-    workbook.addEventListener('worksheetremove', handleChange);
-    workbook.addEventListener('worksheetrename', handleChange);
+    workbook.addEventListener('spreadsheetadd', handleChange);
+    workbook.addEventListener('spreadsheetremove', handleChange);
+    workbook.addEventListener('spreadsheetrename', handleChange);
 
-    // Expose for scripting from the browser console, e.g. `app.workbook.worksheets[0].edit(edit => edit.setValue(0, 0, 'Hello'))`.
+    // Expose for scripting from the browser console, e.g. `app.workbook.spreadsheets[0].edit(edit => edit.setValue(0, 0, 'Hello'))`.
     Object.assign(globalThis, { app: { workbook } });
 
     return () => {
-      workbook.removeEventListener('worksheetadd', handleChange);
-      workbook.removeEventListener('worksheetremove', handleChange);
-      workbook.removeEventListener('worksheetrename', handleChange);
+      workbook.removeEventListener('spreadsheetadd', handleChange);
+      workbook.removeEventListener('spreadsheetremove', handleChange);
+      workbook.removeEventListener('spreadsheetrename', handleChange);
     };
   }, [workbook]);
 
   const replaceWorkbook = useCallback((nextWorkbook: Workbook) => {
-    if (!nextWorkbook.worksheets.length) {
-      nextWorkbook.addWorksheet();
+    if (!nextWorkbook.spreadsheets.length) {
+      nextWorkbook.addSpreadsheet();
     }
 
     setWorkbookState(nextWorkbook);
-    setActiveWorksheet(nextWorkbook.worksheets[0]);
+    setActiveSpreadsheet(nextWorkbook.spreadsheets[0]);
   }, []);
 
   const handleOpen = useCallback(() => fileInputRef.current?.click(), []);
@@ -101,18 +101,18 @@ function WorkbookView() {
 
           replaceWorkbook(await Workbook.fromZip(await file.arrayBuffer()));
         } else {
-          if (workbook.worksheets.length >= MAX_WORKSHEETS) {
-            alert(`A workbook cannot have more than ${MAX_WORKSHEETS} sheets.`);
+          if (workbook.spreadsheets.length >= MAX_SPREADSHEETS) {
+            alert(`A workbook cannot have more than ${MAX_SPREADSHEETS} sheets.`);
 
             return;
           }
 
-          const name = workbook.getUniqueWorksheetName(file.name.replace(/\.csv$/i, ''));
+          const name = workbook.getUniqueSpreadsheetName(file.name.replace(/\.csv$/i, ''));
           const text = await file.text();
-          const worksheet = workbook.addWorksheet(name);
+          const spreadsheet = workbook.addSpreadsheet(name);
 
-          worksheet.edit(edit => edit.loadCSV(text));
-          setActiveWorksheet(worksheet);
+          spreadsheet.edit(edit => edit.loadCSV(text));
+          setActiveSpreadsheet(spreadsheet);
         }
       } catch (error) {
         alert(`Failed to open "${file.name}": ${(error as Error).message}`);
@@ -122,38 +122,41 @@ function WorkbookView() {
   );
 
   const handleAddSheet = useCallback(() => {
-    if (workbook.worksheets.length < MAX_WORKSHEETS) {
-      setActiveWorksheet(workbook.addWorksheet());
+    if (workbook.spreadsheets.length < MAX_SPREADSHEETS) {
+      setActiveSpreadsheet(workbook.addSpreadsheet());
     }
   }, [workbook]);
 
   const handleDeleteSheet = useCallback(
-    (worksheet: Worksheet) => {
-      if (workbook.worksheets.length <= 1 || !confirm(`Delete sheet "${workbook.getWorksheetName(worksheet)}"?`)) {
+    (spreadsheet: Spreadsheet) => {
+      if (
+        workbook.spreadsheets.length <= 1 ||
+        !confirm(`Delete sheet "${workbook.getSpreadsheetName(spreadsheet)}"?`)
+      ) {
         return;
       }
 
-      const index = workbook.indexOf(worksheet);
+      const index = workbook.indexOf(spreadsheet);
 
-      workbook.removeWorksheet(worksheet);
+      workbook.removeSpreadsheet(spreadsheet);
 
-      if (activeWorksheetRef.current === worksheet) {
-        setActiveWorksheet(workbook.worksheets[Math.min(index, workbook.worksheets.length - 1)]!);
+      if (activeSpreadsheetRef.current === spreadsheet) {
+        setActiveSpreadsheet(workbook.spreadsheets[Math.min(index, workbook.spreadsheets.length - 1)]!);
       }
     },
     [workbook]
   );
 
   const handleRenameSheet = useCallback(
-    (worksheet: Worksheet) => {
-      const name = prompt('Rename sheet', workbook.getWorksheetName(worksheet));
+    (spreadsheet: Spreadsheet) => {
+      const name = prompt('Rename sheet', workbook.getSpreadsheetName(spreadsheet));
 
       if (name === null) {
         return;
       }
 
       try {
-        workbook.renameWorksheet(worksheet, name.trim());
+        workbook.renameSpreadsheet(spreadsheet, name.trim());
       } catch (error) {
         alert((error as Error).message);
       }
@@ -161,10 +164,13 @@ function WorkbookView() {
     [workbook]
   );
 
-  // Re-computed on every render, `tabsRevision` is bumped when worksheets are added, removed or renamed.
+  // Re-computed on every render, `tabsRevision` is bumped when spreadsheets are added, removed or renamed.
   void tabsRevision;
 
-  const tabs = workbook.worksheets.map(worksheet => ({ name: workbook.getWorksheetName(worksheet)!, worksheet }));
+  const tabs = workbook.spreadsheets.map(spreadsheet => ({
+    name: workbook.getSpreadsheetName(spreadsheet)!,
+    spreadsheet
+  }));
 
   return (
     <>
@@ -177,20 +183,20 @@ function WorkbookView() {
       />
       <PageLayout className="app__layout" columnGap="none" containerWidth="full" padding="none" rowGap="none">
         <PageLayout.Content className="app__content" padding="none" width="full">
-          <WorksheetView
-            // Remounts on switching worksheet, to save the previous worksheet and load the next one.
-            key={activeWorksheet && getWorksheetKey(activeWorksheet)}
+          <SpreadsheetView
+            // Remounts on switching spreadsheet, to save the previous spreadsheet and load the next one.
+            key={activeSpreadsheet && getSpreadsheetKey(activeSpreadsheet)}
             onOpen={handleOpen}
             onSaveZip={handleSaveZip}
             workbook={workbook}
-            worksheet={activeWorksheet}
+            spreadsheet={activeSpreadsheet}
           />
         </PageLayout.Content>
         <PageLayout.Footer className="app__footer" divider="line" padding="none">
           <SheetBar
-            activeWorksheet={activeWorksheet}
-            canAdd={tabs.length < MAX_WORKSHEETS}
-            onActivate={setActiveWorksheet}
+            activeSpreadsheet={activeSpreadsheet}
+            canAdd={tabs.length < MAX_SPREADSHEETS}
+            onActivate={setActiveSpreadsheet}
             onAdd={handleAddSheet}
             onDelete={handleDeleteSheet}
             onRename={handleRenameSheet}

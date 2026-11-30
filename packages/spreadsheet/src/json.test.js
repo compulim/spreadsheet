@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Worksheet } from './Worksheet.ts';
+import { Spreadsheet } from './Spreadsheet.ts';
 
-function createWorksheet() {
-  const worksheet = new Worksheet({ columnCount: 10, rowCount: 20 });
+function createSpreadsheet() {
+  const spreadsheet = new Spreadsheet({ columnCount: 10, rowCount: 20 });
 
-  worksheet.edit(edit => {
+  spreadsheet.edit(edit => {
     edit.setValues([
       ['a', 1, true],
       ['b', 2.5, false]
@@ -15,37 +15,37 @@ function createWorksheet() {
     edit.setBorder({ x: 0, y: 0, width: 2, height: 2 }, new Set(['outside']));
     edit.mergeCells(4, 4, 2, 3);
   });
-  worksheet.setColumnWidth(2, 123);
+  spreadsheet.setColumnWidth(2, 123);
 
-  return worksheet;
+  return spreadsheet;
 }
 
 test('toJSON and fromJSON round trip', () => {
-  const worksheet = createWorksheet();
-  const json = JSON.parse(JSON.stringify(worksheet));
-  const restored = Worksheet.fromJSON(json);
+  const spreadsheet = createSpreadsheet();
+  const json = JSON.parse(JSON.stringify(spreadsheet));
+  const restored = Spreadsheet.fromJSON(json);
 
   assert.equal(restored.columnCount, 10);
   assert.equal(restored.rowCount, 20);
   assert.equal(restored.getColumnWidth(2), 123);
-  assert.deepEqual(restored.getValues(0, 0, 10, 20), worksheet.getValues(0, 0, 10, 20));
-  assert.deepEqual(restored.getFormattings(0, 0, 10, 20), worksheet.getFormattings(0, 0, 10, 20));
+  assert.deepEqual(restored.getValues(0, 0, 10, 20), spreadsheet.getValues(0, 0, 10, 20));
+  assert.deepEqual(restored.getFormattings(0, 0, 10, 20), spreadsheet.getFormattings(0, 0, 10, 20));
   assert.deepEqual(restored.getMerges(), [{ x: 4, y: 4, width: 2, height: 3 }]);
 
   for (let y = 0; y < 20; y++) {
     for (let x = 0; x < 10; x++) {
-      assert.deepEqual(restored.getBorder(x, y), worksheet.getBorder(x, y));
+      assert.deepEqual(restored.getBorder(x, y), spreadsheet.getBorder(x, y));
     }
   }
 
-  assert.deepEqual(restored.toJSON(), worksheet.toJSON());
+  assert.deepEqual(restored.toJSON(), spreadsheet.toJSON());
   assert.equal(restored.canUndo, false);
 });
 
 test('loadJSON replaces existing content', () => {
-  const worksheet = new Worksheet({ columnCount: 10, rowCount: 20 });
+  const spreadsheet = new Spreadsheet({ columnCount: 10, rowCount: 20 });
 
-  worksheet.edit(edit => {
+  spreadsheet.edit(edit => {
     edit.setValues([['x', 'y', 'z']], 0, 10);
     edit.setBorder({ x: 7, y: 7 }, new Set(['outside']));
     edit.mergeCells(8, 8, 2);
@@ -53,25 +53,25 @@ test('loadJSON replaces existing content', () => {
 
   let load;
 
-  worksheet.addEventListener('change', event => (load = event.load));
-  worksheet.edit(edit => edit.loadJSON(createWorksheet().toJSON()));
+  spreadsheet.addEventListener('change', event => (load = event.load));
+  spreadsheet.edit(edit => edit.loadJSON(createSpreadsheet().toJSON()));
 
   assert.equal(load, true);
-  assert.deepEqual(worksheet.toJSON(), createWorksheet().toJSON());
+  assert.deepEqual(spreadsheet.toJSON(), createSpreadsheet().toJSON());
 });
 
 test('invalid JSON throws and rolls back', () => {
-  const worksheet = createWorksheet();
-  const before = worksheet.toJSON();
+  const spreadsheet = createSpreadsheet();
+  const before = spreadsheet.toJSON();
 
-  assert.throws(() => Worksheet.fromJSON({ version: 2 }), TypeError);
+  assert.throws(() => Spreadsheet.fromJSON({ version: 2 }), TypeError);
   assert.throws(
-    () => worksheet.edit(edit => edit.loadJSON({ ...before, cells: [{ x: 0, y: 0, value: Infinity }] })),
-    /Invalid worksheet JSON at "cells.0.value"/
+    () => spreadsheet.edit(edit => edit.loadJSON({ ...before, cells: [{ x: 0, y: 0, value: Infinity }] })),
+    /Invalid spreadsheet JSON at "cells.0.value"/
   );
   assert.throws(
-    () => worksheet.edit(edit => edit.loadJSON({ ...before, cells: [{ x: 99, y: 0, value: 'a' }] })),
+    () => spreadsheet.edit(edit => edit.loadJSON({ ...before, cells: [{ x: 99, y: 0, value: 'a' }] })),
     RangeError
   );
-  assert.deepEqual(worksheet.toJSON(), before);
+  assert.deepEqual(spreadsheet.toJSON(), before);
 });

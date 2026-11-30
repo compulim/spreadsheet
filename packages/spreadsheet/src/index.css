@@ -1,6 +1,6 @@
 /* #region Grid */
 
-worksheet-app {
+spreadsheet-app {
   display: block;
   font-family:
     system-ui,
@@ -17,9 +17,9 @@ worksheet-app {
   height: 100%;
 }
 
-worksheet-app *,
-worksheet-app *::before,
-worksheet-app *::after {
+spreadsheet-app *,
+spreadsheet-app *::before,
+spreadsheet-app *::after {
   box-sizing: border-box;
 }
 

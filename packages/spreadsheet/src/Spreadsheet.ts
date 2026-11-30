@@ -1,7 +1,7 @@
 import { formatValue, parseCSV, stringifyCSV } from './csv.ts';
-import { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
-import { WorksheetHistory } from './WorksheetHistory.ts';
-import { type CellPosition, type CellRange, WorksheetSelection } from './WorksheetSelection.ts';
+import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+import { SpreadsheetHistory } from './SpreadsheetHistory.ts';
+import { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';
 import {
   array,
   boolean,
@@ -24,6 +24,7 @@ import {
 } from 'valibot';
 import { type Highlight, highlightSchema, parseHighlight, stringifyHighlight } from './highlight.ts';
 import { COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
+import changeEventUndo from './private/changeEventUndo.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
 type CellValue = boolean | number | string;
@@ -62,17 +63,17 @@ type CellAllowedValuesChange = {
   previousAllowedValues: CellValue[] | undefined;
 };
 type CellChange = CellValueChange | CellFormattingChange | CellMergeChange | CellBorderChange | CellAllowedValuesChange;
-type WorksheetChange = CellChange;
+type SpreadsheetChange = CellChange;
 type CellInput = CellValue | null | undefined;
-type WorksheetUndo = { undo(): WorksheetRedo };
-type WorksheetRedo = { redo(): WorksheetUndo };
+type SpreadsheetUndo = { undo(): SpreadsheetRedo };
+type SpreadsheetRedo = { redo(): SpreadsheetUndo };
 type CellUpdater = (value: CellValue | undefined, x: number, y: number) => CellInput;
 type CellAlign = 'left' | 'center' | 'right';
 type CellNumberFormat = 'currency' | 'date' | 'datetime' | 'duration' | 'percent';
 /**
  * Editing functions, only usable inside the `edit()` callback.
  */
-type WorksheetEdit = {
+type SpreadsheetEdit = {
   setValue(x: number, y: number, valueOrUpdater: CellInput | CellUpdater): void;
   setValues(
     valuesOrUpdater: CellInput[][] | CellUpdater,
@@ -121,7 +122,7 @@ const formattingInputSchema = nullish(
 );
 
 const positiveIntegerSchema = pipe(number(), integer(), minValue(1));
-const worksheetJSONSchema = object({
+const spreadsheetJSONSchema = object({
   version: literal(1),
   columnCount: positiveIntegerSchema,
   rowCount: positiveIntegerSchema,
@@ -162,17 +163,17 @@ const worksheetJSONSchema = object({
 });
 
 /**
- * Serialized worksheet, as returned by `toJSON()`. UI states (selection and undo history) are not included.
+ * Serialized spreadsheet, as returned by `toJSON()`. UI states (selection and undo history) are not included.
  */
-type WorksheetJSON = InferOutput<typeof worksheetJSONSchema>;
+type SpreadsheetJSON = InferOutput<typeof spreadsheetJSONSchema>;
 
-function parseWorksheetJSON(json: unknown): WorksheetJSON {
-  const result = safeParse(worksheetJSONSchema, json);
+function parseSpreadsheetJSON(json: unknown): SpreadsheetJSON {
+  const result = safeParse(spreadsheetJSONSchema, json);
 
   if (!result.success) {
     const path = result.issues[0].path?.map(({ key }) => String(key)).join('.');
 
-    throw new TypeError(`Invalid worksheet JSON${path ? ` at "${path}"` : ''}: ${result.issues[0].message}`);
+    throw new TypeError(`Invalid spreadsheet JSON${path ? ` at "${path}"` : ''}: ${result.issues[0].message}`);
   }
 
   return result.output;
@@ -213,7 +214,7 @@ function toCellFormatting({ highlight, ...formatting }: StoredFormatting): CellF
 }
 
 function isSameSelection(
-  { activeCell, range }: WorksheetSelection,
+  { activeCell, range }: SpreadsheetSelection,
   { column, row }: CellPosition,
   { left, top, right, bottom }: CellRange
 ): boolean {
@@ -228,36 +229,36 @@ function isSameSelection(
 }
 
 /**
- * A single worksheet of 50 columns by 10,000 rows (by default). Values are stored sparsely.
+ * A single spreadsheet of 50 columns by 10,000 rows (by default). Values are stored sparsely.
  * All coordinates (`x` for column, `y` for row) are zero-based.
  *
  * All modifications are made in a transaction, through the `edit` object passed to `edit()`:
  *
  * ```js
- * worksheet.edit(edit => {
+ * spreadsheet.edit(edit => {
  *   edit.setValues([['a', 'b']]);
  *   edit.setFormattings([[{ bold: true }]]);
  * });
  * ```
  *
- * When the transaction ends, a single `change` event (`WorksheetChangeEvent`) is dispatched with all changes, in order.
+ * When the transaction ends, a single `change` event (`SpreadsheetChangeEvent`) is dispatched with all changes, in order.
  * Each change has a `type` (`'value'`, `'formatting'`, `'border'`, `'merge'` or `'allowedValues'`) and carries both the
  * new and previous values, so listeners (e.g. an undo history) know exactly what was modified. If the callback throws,
  * all of its changes are rolled back and no event is dispatched. If a listener calls `preventDefault()` on the event,
  * all of its changes are rolled back, the version is restored and nothing goes to the undo history, as if nothing had
  * happened. The same applies to the `change` event of an undo or redo.
  *
- * Every transaction with changes gives the worksheet a new `version` (a GUID). `edit()` returns an object to undo
- * the transaction, only callable while the worksheet is still at the version right after it. Undoing restores the
- * previous version and returns an object to redo, only callable while the worksheet is at that previous version.
+ * Every transaction with changes gives the spreadsheet a new `version` (a GUID). `edit()` returns an object to undo
+ * the transaction, only callable while the spreadsheet is still at the version right after it. Undoing restores the
+ * previous version and returns an object to redo, only callable while the spreadsheet is at that previous version.
  *
- * The worksheet also keeps an undo history of its transactions (`undo()`, `redo()`, `canUndo` and `canRedo`) and the
+ * The spreadsheet also keeps an undo history of its transactions (`undo()`, `redo()`, `canUndo` and `canRedo`) and the
  * `selection`. The selection is not data: it is set directly, outside of `edit()`, and does not change the version.
  *
- * Events: `change` (`WorksheetChangeEvent`), `columnwidthchange` (`CustomEvent`), `selectionchange` and
+ * Events: `change` (`SpreadsheetChangeEvent`), `columnwidthchange` (`CustomEvent`), `selectionchange` and
  * `historychange` (undo/redo availability may have changed, dispatched asynchronously).
  */
-class Worksheet extends EventTarget {
+class Spreadsheet extends EventTarget {
   #rows: (CellValue[] | undefined)[] = [];
 
   /**
@@ -285,17 +286,17 @@ class Worksheet extends EventTarget {
   #columnWidths: number[];
 
   /** Changes of the current transaction, `undefined` outside of `edit()`. */
-  #transaction: { changes: WorksheetChange[]; load: boolean } | undefined;
+  #transaction: { changes: SpreadsheetChange[]; load: boolean } | undefined;
 
   /** Changes on every transaction with changes, restored by undo and redo. */
   #version: string = mathRandomString();
 
   /** Undo history, built by subscribing to the `change` event. */
-  #history: WorksheetHistory;
+  #history: SpreadsheetHistory;
 
   #historyChangeScheduled = false;
 
-  #selection: WorksheetSelection = new WorksheetSelection({ column: 0, row: 0 });
+  #selection: SpreadsheetSelection = new SpreadsheetSelection({ column: 0, row: 0 });
 
   /** Range of the last selection set, before it was expanded to cover merged cells. */
   #requestedRange: CellRange = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -315,7 +316,7 @@ class Worksheet extends EventTarget {
 
     this.#columnWidths = new Array(columnCount).fill(columnWidth);
 
-    this.#history = new WorksheetHistory(this);
+    this.#history = new SpreadsheetHistory(this);
   }
 
   /**
@@ -323,7 +324,7 @@ class Worksheet extends EventTarget {
    *
    * @returns `false` if the event was canceled, the caller must revert the changes.
    */
-  #dispatchChange(event: WorksheetChangeEvent): boolean {
+  #dispatchChange(event: SpreadsheetChangeEvent): boolean {
     if (!this.dispatchEvent(event)) {
       return false;
     }
@@ -351,18 +352,18 @@ class Worksheet extends EventTarget {
   /**
    * Current selection. Returns the same instance until the selection changes.
    */
-  get selection(): WorksheetSelection {
+  get selection(): SpreadsheetSelection {
     return this.#selection;
   }
 
   /**
-   * Selects cells. The selection is clamped to the worksheet, the active cell is moved to the top-left cell of its
+   * Selects cells. The selection is clamped to the spreadsheet, the active cell is moved to the top-left cell of its
    * merged cell and the range is expanded to cover merged cells partially in it. The getter returns the very same
    * instance, unless the selection was adjusted.
    *
    * Dispatches `selectionchange` if the selection changed.
    */
-  set selection(selection: WorksheetSelection) {
+  set selection(selection: SpreadsheetSelection) {
     const { left, top, right, bottom } = selection.range;
     const topLeft = this.#clamp({ column: left, row: top });
     const bottomRight = this.#clamp({ column: right, row: bottom });
@@ -376,7 +377,7 @@ class Worksheet extends EventTarget {
     this.#applySelection(this.#clamp(selection.activeCell), this.#requestedRange, selection);
   }
 
-  #applySelection(activeCell: CellPosition, requestedRange: CellRange, candidate?: WorksheetSelection) {
+  #applySelection(activeCell: CellPosition, requestedRange: CellRange, candidate?: SpreadsheetSelection) {
     const mergeStart = this.getMerges(activeCell.column, activeCell.row, 1, 1)[0];
     const nextActiveCell = mergeStart ? { column: mergeStart.x, row: mergeStart.y } : activeCell;
     const range = this.#expandRange({
@@ -392,7 +393,7 @@ class Worksheet extends EventTarget {
       this.#selection = candidate;
       changed && this.dispatchEvent(new Event('selectionchange'));
     } else if (!isSameSelection(this.#selection, nextActiveCell, range)) {
-      this.#selection = new WorksheetSelection(nextActiveCell, range);
+      this.#selection = new SpreadsheetSelection(nextActiveCell, range);
       this.dispatchEvent(new Event('selectionchange'));
     }
   }
@@ -458,7 +459,7 @@ class Worksheet extends EventTarget {
     const cells: CellPosition[] = [];
 
     const handleChange = (event: Event) => {
-      for (const change of (event as WorksheetChangeEvent).changes) {
+      for (const change of (event as SpreadsheetChangeEvent).changes) {
         if (change.type === 'merge') {
           // All cells of a merged cell are involved, not only the cells with content.
           const { width, height } = (change.merge || change.previousMerge)!;
@@ -487,7 +488,7 @@ class Worksheet extends EventTarget {
       const left = Math.min(...columns);
       const top = Math.min(...rows);
 
-      this.selection = new WorksheetSelection(
+      this.selection = new SpreadsheetSelection(
         { column: left, row: top },
         { left, top, right: Math.max(...columns), bottom: Math.max(...rows) }
       );
@@ -498,7 +499,7 @@ class Worksheet extends EventTarget {
     return true;
   }
 
-  /** Version of the worksheet, a GUID replaced on every transaction with changes. */
+  /** Version of the spreadsheet, a GUID replaced on every transaction with changes. */
   get version(): string {
     return this.#version;
   }
@@ -642,7 +643,7 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Sets values from a 2D array (`values[y][x]`), starting at the given cell. Values outside of the worksheet are ignored.
+   * Sets values from a 2D array (`values[y][x]`), starting at the given cell. Values outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(value, x, y) => nextValue`, e.g.
    * `setValues(() => '', x, y, width, height)` clears the range.
@@ -890,7 +891,7 @@ class Worksheet extends EventTarget {
 
   /**
    * Sets formattings from a 2D array (`formattings[y][x]`), starting at the given cell. Formattings outside of the
-   * worksheet are ignored.
+   * spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(formatting, x, y) => nextFormatting`, e.g.
    * `setFormattings(() => null, x, y, width, height)` removes formatting of the range.
@@ -1006,8 +1007,8 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Returns merged cells intersecting a range (the whole worksheet by default), in no particular order. Cost is
-   * proportional to the number of merged cells, not to the size of the worksheet.
+   * Returns merged cells intersecting a range (the whole spreadsheet by default), in no particular order. Cost is
+   * proportional to the number of merged cells, not to the size of the spreadsheet.
    */
   getMerges(
     x: number = 0,
@@ -1163,7 +1164,7 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Serializes the worksheet into CSV.
+   * Serializes the spreadsheet into CSV.
    */
   toCSV(): string {
     const { width, height } = this.#getUsedSize();
@@ -1172,18 +1173,18 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Creates a worksheet from CSV.
+   * Creates a spreadsheet from CSV.
    */
-  static fromCSV(text: string): Worksheet {
-    const worksheet = new Worksheet();
+  static fromCSV(text: string): Spreadsheet {
+    const spreadsheet = new Spreadsheet();
 
-    worksheet.edit(edit => edit.loadCSV(text));
+    spreadsheet.edit(edit => edit.loadCSV(text));
 
-    return worksheet;
+    return spreadsheet;
   }
 
   /**
-   * Loads values from CSV into this worksheet. The `change` event of the transaction has `load` set to `true`, as
+   * Loads values from CSV into this spreadsheet. The `change` event of the transaction has `load` set to `true`, as
    * loading is not meant to be undoable.
    */
   #loadCSV(text: string): void {
@@ -1192,11 +1193,11 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Serializes the worksheet into a JSON-compatible object: values, formattings, borders, merged cells, allowed values
+   * Serializes the spreadsheet into a JSON-compatible object: values, formattings, borders, merged cells, allowed values
    * and column widths. UI states (selection and undo history) are not included.
    */
-  toJSON(): WorksheetJSON {
-    const cells: WorksheetJSON['cells'] = [];
+  toJSON(): SpreadsheetJSON {
+    const cells: SpreadsheetJSON['cells'] = [];
 
     this.#rows.forEach((row, y) =>
       row!.forEach((value, x) => {
@@ -1234,24 +1235,24 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Creates a worksheet from an object returned by `toJSON()`.
+   * Creates a spreadsheet from an object returned by `toJSON()`.
    */
-  static fromJSON(json: unknown): Worksheet {
-    const { columnCount, rowCount } = parseWorksheetJSON(json);
-    const worksheet = new Worksheet({ columnCount, rowCount });
+  static fromJSON(json: unknown): Spreadsheet {
+    const { columnCount, rowCount } = parseSpreadsheetJSON(json);
+    const spreadsheet = new Spreadsheet({ columnCount, rowCount });
 
-    worksheet.edit(edit => edit.loadJSON(json));
+    spreadsheet.edit(edit => edit.loadJSON(json));
 
-    return worksheet;
+    return spreadsheet;
   }
 
   /**
-   * Replaces the content of this worksheet with an object returned by `toJSON()`. Cells outside of this worksheet
+   * Replaces the content of this spreadsheet with an object returned by `toJSON()`. Cells outside of this spreadsheet
    * throw. The `change` event of the transaction has `load` set to `true`, as loading is not meant to be undoable.
    * Column widths are set after the content is loaded and are not rolled back.
    */
   #loadJSON(json: unknown): void {
-    const { allowedValues = [], cells, borders, merges, columnWidths } = parseWorksheetJSON(json);
+    const { allowedValues = [], cells, borders, merges, columnWidths } = parseSpreadsheetJSON(json);
 
     for (const { x, y } of this.getMerges()) {
       this.#setMerge(x, y, undefined);
@@ -1298,14 +1299,14 @@ class Worksheet extends EventTarget {
     columnWidths.slice(0, this.columnCount).forEach((width, x) => this.setColumnWidth(x, width));
   }
 
-  #record(change: WorksheetChange): void {
-    (this.#transaction as { changes: WorksheetChange[] }).changes.push(change);
+  #record(change: SpreadsheetChange): void {
+    (this.#transaction as { changes: SpreadsheetChange[] }).changes.push(change);
   }
 
   /**
-   * Modifies the worksheet in a transaction. The callback receives an `edit` object with all editing functions, which
+   * Modifies the spreadsheet in a transaction. The callback receives an `edit` object with all editing functions, which
    * is only usable until the callback returns. When the transaction ends, a single `change` event
-   * (`WorksheetChangeEvent`) is dispatched with all changes, unless nothing changed.
+   * (`SpreadsheetChangeEvent`) is dispatched with all changes, unless nothing changed.
    *
    * If the callback throws, all of its changes are rolled back, no event is dispatched, and the error is rethrown.
    * If a listener calls `preventDefault()` on the `change` event, all of its changes are rolled back (except column
@@ -1314,12 +1315,12 @@ class Worksheet extends EventTarget {
    * Calling `edit()` inside a transaction joins it, the returned object cannot undo it separately.
    *
    * The returned `undo()` reverts the changes of the transaction and restores the
-   * version before it. It throws if the worksheet is not at the version right after the transaction.
+   * version before it. It throws if the spreadsheet is not at the version right after the transaction.
    */
-  edit(callback: (edit: WorksheetEdit) => void): WorksheetUndo {
+  edit(callback: (edit: SpreadsheetEdit) => void): SpreadsheetUndo {
     let active = true;
 
-    const functions: Record<keyof WorksheetEdit, Function> = {
+    const functions: Record<keyof SpreadsheetEdit, Function> = {
       setValue: this.#setValue,
       setValues: this.#setValues,
       setFormattings: this.#setFormattings,
@@ -1344,7 +1345,7 @@ class Worksheet extends EventTarget {
           }
         ])
       )
-    ) as WorksheetEdit;
+    ) as SpreadsheetEdit;
 
     if (this.#transaction) {
       try {
@@ -1380,13 +1381,11 @@ class Worksheet extends EventTarget {
     this.#version = version;
 
     const undo = this.#createUndo(changes, previousVersion, version);
+    const event = new SpreadsheetChangeEvent('change', { changes, load: transaction.load, spreadsheet: this });
 
-    if (
-      changes.length &&
-      !this.#dispatchChange(
-        new WorksheetChangeEvent('change', { changes, load: transaction.load, undo, worksheet: this })
-      )
-    ) {
+    changeEventUndo.set(event, undo);
+
+    if (changes.length && !this.#dispatchChange(event)) {
       // The `change` event was canceled, as if nothing had happened.
       this.#apply([...changes].reverse(), true);
       this.#version = previousVersion;
@@ -1397,7 +1396,7 @@ class Worksheet extends EventTarget {
     return undo;
   }
 
-  #createUndo(changes: CellChange[], previousVersion: string, version: string): WorksheetUndo {
+  #createUndo(changes: CellChange[], previousVersion: string, version: string): SpreadsheetUndo {
     return {
       undo: () => {
         this.#replay(changes, true, version, previousVersion);
@@ -1414,17 +1413,17 @@ class Worksheet extends EventTarget {
   }
 
   /**
-   * Reverts or re-applies cell changes, then dispatches a `change` event (without `undo`) with the changes in the order
+   * Reverts or re-applies cell changes, then dispatches a `change` event with the changes in the order
    * they were applied. If the event is canceled, the changes are reverted and the version is kept at `fromVersion`.
    *
-   * @param fromVersion Version the worksheet must be at.
-   * @param toVersion Version of the worksheet afterward.
+   * @param fromVersion Version the spreadsheet must be at.
+   * @param toVersion Version of the spreadsheet afterward.
    */
   #replay(changes: CellChange[], isUndo: boolean, fromVersion: string, toVersion: string): void {
     if (this.#transaction) {
       throw new Error('Cannot undo or redo inside edit().');
     } else if (this.#version !== fromVersion) {
-      throw new Error(`Cannot ${isUndo ? 'undo' : 'redo'}, the worksheet has changed since.`);
+      throw new Error(`Cannot ${isUndo ? 'undo' : 'redo'}, the spreadsheet has changed since.`);
     }
 
     const ordered = isUndo ? [...changes].reverse() : changes;
@@ -1434,7 +1433,7 @@ class Worksheet extends EventTarget {
 
     if (
       ordered.length &&
-      !this.#dispatchChange(new WorksheetChangeEvent('change', { changes: ordered, load: false, worksheet: this }))
+      !this.#dispatchChange(new SpreadsheetChangeEvent('change', { changes: ordered, load: false, spreadsheet: this }))
     ) {
       // The `change` event was canceled, as if nothing had happened.
       this.#apply([...ordered].reverse(), !isUndo);
@@ -1471,7 +1470,7 @@ class Worksheet extends EventTarget {
   /**
    * Reverts changes of a failed transaction, last change first.
    */
-  #rollback(changes: WorksheetChange[]): void {
+  #rollback(changes: SpreadsheetChange[]): void {
     for (const change of [...changes].reverse()) {
       if (change.type === 'border') {
         this.#setStoredEdge(change.x, change.y, change.edge, change.previousBorder);
@@ -1507,10 +1506,10 @@ export {
   type CellValueChange,
   type FormattingInput,
   type FormattingUpdater,
-  Worksheet,
-  type WorksheetChange,
-  type WorksheetEdit,
-  type WorksheetJSON,
-  type WorksheetRedo,
-  type WorksheetUndo
+  Spreadsheet,
+  type SpreadsheetChange,
+  type SpreadsheetEdit,
+  type SpreadsheetJSON,
+  type SpreadsheetRedo,
+  type SpreadsheetUndo
 };

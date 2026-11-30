@@ -9,8 +9,8 @@
           "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
           "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
           "expect": "https://esm.sh/expect?standalone",
-          "valibot": "https://esm.sh/valibot@1.5.0",
-          "worksheet": "../static/js/index.mjs"
+          "spreadsheet": "../static/js/index.mjs",
+          "valibot": "https://esm.sh/valibot@1.5.0"
         }
       }
     </script>
@@ -18,9 +18,9 @@
   </head>
   <body>
     <script type="module">
-      import 'worksheet';
+      import 'spreadsheet';
     </script>
-    <worksheet-app id="spreadsheet"></worksheet-app>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
     <script type="module">
       import { getStub } from '@onting/browser';
       import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
@@ -38,7 +38,7 @@
       document.body.addEventListener('change', event => events.push(event));
 
       // GIVEN: B2 only allows selecting a fruit, which sets it to the first fruit, "Apple".
-      element.worksheet.edit(edit => edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']));
+      element.spreadsheet.edit(edit => edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']));
       events.splice(0);
 
       // WHEN: Type a single character "A" in A1 and press Enter.
@@ -47,7 +47,7 @@
       await stub.EXPERIMENTAL_type('A\uE007');
 
       // THEN: Should dispatch a single "change" event from the element, which bubbles.
-      await waitFor(() => expect(element.worksheet.getValue(0, 0)).toBe('A'));
+      await waitFor(() => expect(element.spreadsheet.getValue(0, 0)).toBe('A'));
       expect(events).toHaveLength(1);
       expect(events[0].target).toBe(element);
       expect(events[0].changes).toEqual([{ type: 'value', x: 0, y: 0, value: 'A', previousValue: '' }]);
@@ -58,7 +58,7 @@
       await stub.EXPERIMENTAL_type('AB\uE007');
 
       // THEN: Should dispatch a single "change" event, the native "change" event of the editor should not leak.
-      await waitFor(() => expect(element.worksheet.getValue(0, 0)).toBe('AB'));
+      await waitFor(() => expect(element.spreadsheet.getValue(0, 0)).toBe('AB'));
       expect(events).toHaveLength(1);
       expect(events[0].target).toBe(element);
       expect(events[0].changes).toEqual([{ type: 'value', x: 0, y: 0, value: 'AB', previousValue: 'A' }]);
@@ -70,7 +70,7 @@
       await stub.EXPERIMENTAL_click(document.querySelectorAll('.grid__dropdown-option')[2]);
 
       // THEN: Should dispatch a single "change" event.
-      await waitFor(() => expect(element.worksheet.getValue(1, 1)).toBe('Cherry'));
+      await waitFor(() => expect(element.spreadsheet.getValue(1, 1)).toBe('Cherry'));
       expect(events).toHaveLength(1);
       expect(events[0].changes).toEqual([{ type: 'value', x: 1, y: 1, value: 'Cherry', previousValue: 'Apple' }]);
 

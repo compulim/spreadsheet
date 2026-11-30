@@ -1,16 +1,16 @@
-import { MAX_WORKSHEET_NAME_LENGTH } from '../constants.ts';
+import { MAX_SPREADSHEET_NAME_LENGTH } from '../constants.ts';
 
 // Same restrictions as Excel, also make sure the name is a valid file name inside the ZIP file.
 const INVALID_NAME_PATTERN = /[\\/?*:[\]\u0000-\u001f]/;
 
 /**
- * Validates a worksheet name. Returns an error message, or `undefined` if the name is valid.
+ * Validates a spreadsheet name. Returns an error message, or `undefined` if the name is valid.
  */
-function validateWorksheetName(name: string): string | undefined {
+function validateSpreadsheetName(name: string): string | undefined {
   if (typeof name !== 'string' || !name.trim()) {
     return 'Sheet name cannot be empty.';
-  } else if (name.length > MAX_WORKSHEET_NAME_LENGTH) {
-    return `Sheet name cannot be longer than ${MAX_WORKSHEET_NAME_LENGTH} characters.`;
+  } else if (name.length > MAX_SPREADSHEET_NAME_LENGTH) {
+    return `Sheet name cannot be longer than ${MAX_SPREADSHEET_NAME_LENGTH} characters.`;
   } else if (INVALID_NAME_PATTERN.test(name)) {
     return 'Sheet name cannot contain any of these characters: \\ / ? * : [ ]';
   } else if (name.startsWith("'") || name.endsWith("'")) {
@@ -21,17 +21,17 @@ function validateWorksheetName(name: string): string | undefined {
 }
 
 /**
- * Turns any string into a valid worksheet name.
+ * Turns any string into a valid spreadsheet name.
  */
-function sanitizeWorksheetName(name: string): string {
+function sanitizeSpreadsheetName(name: string): string {
   const sanitized = String(name)
     .replace(new RegExp(INVALID_NAME_PATTERN, 'g'), '_')
     .replace(/^'+|'+$/g, '')
     .trim()
-    .slice(0, MAX_WORKSHEET_NAME_LENGTH)
+    .slice(0, MAX_SPREADSHEET_NAME_LENGTH)
     .trim();
 
   return sanitized || 'Sheet';
 }
 
-export { sanitizeWorksheetName, validateWorksheetName };
+export { sanitizeSpreadsheetName, validateSpreadsheetName };

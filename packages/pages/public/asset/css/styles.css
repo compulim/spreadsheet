@@ -185,17 +185,17 @@ body {
 
 /* #endregion */
 
-/* #region Worksheet */
+/* #region Spreadsheet */
 
 /* Stacks the toolbar and the grid vertically, the grid takes the remaining height. */
-.worksheet {
+.spreadsheet {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-.worksheet__header {
+.spreadsheet__header {
   border-bottom: var(--borderWidth-thin, 1px) solid var(--borderColor-default);
   flex: none;
   padding: var(--base-size-16);

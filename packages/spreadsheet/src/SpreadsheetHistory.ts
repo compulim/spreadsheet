@@ -1,30 +1,31 @@
-import type { Worksheet, WorksheetRedo, WorksheetUndo } from './Worksheet.ts';
-import type { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
+import type { Spreadsheet, SpreadsheetRedo, SpreadsheetUndo } from './Spreadsheet.ts';
+import type { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+import changeEventUndo from './private/changeEventUndo.ts';
 
 /**
- * Undo/redo history of a `Worksheet`. It remembers the `undo()` objects of `edit()` transactions (from the `change`
+ * Undo/redo history of a `Spreadsheet`. It remembers the `undo()` objects of `edit()` transactions (from the `change`
  * event) and the `redo()` objects returned by undoing them. Loading from CSV clears the history. Canceled `change`
  * events (`preventDefault()`) are ignored.
  */
-class WorksheetHistory {
-  #undoStack: WorksheetUndo[] = [];
+class SpreadsheetHistory {
+  #undoStack: SpreadsheetUndo[] = [];
 
-  #redoStack: WorksheetRedo[] = [];
+  #redoStack: SpreadsheetRedo[] = [];
 
   /**
    * `change` events received but not processed yet. Other listeners may still cancel the event while it is being
    * dispatched, so it is only processed afterward, when the history is used or on the next `change` event.
    */
-  #pending: WorksheetChangeEvent[] = [];
+  #pending: SpreadsheetChangeEvent[] = [];
 
-  #worksheet: Worksheet;
+  #spreadsheet: Spreadsheet;
 
-  constructor(worksheet: Worksheet) {
-    this.#worksheet = worksheet;
+  constructor(spreadsheet: Spreadsheet) {
+    this.#spreadsheet = spreadsheet;
 
-    worksheet.addEventListener('change', event => {
+    spreadsheet.addEventListener('change', event => {
       this.#flush();
-      this.#pending.push(event as WorksheetChangeEvent);
+      this.#pending.push(event as SpreadsheetChangeEvent);
     });
   }
 
@@ -33,7 +34,10 @@ class WorksheetHistory {
 
     this.#pending = [];
 
-    for (const { defaultPrevented, load, undo } of pending) {
+    for (const event of pending) {
+      const { defaultPrevented, load } = event;
+      const undo = changeEventUndo.get(event);
+
       if (defaultPrevented) {
         continue;
       } else if (load) {
@@ -81,11 +85,11 @@ class WorksheetHistory {
       return false;
     }
 
-    const { version } = this.#worksheet;
+    const { version } = this.#spreadsheet;
     const redo = entry.undo();
 
     // Every transaction in the history has changes, the version is unchanged only if the `change` event was canceled.
-    if (this.#worksheet.version === version) {
+    if (this.#spreadsheet.version === version) {
       return false;
     }
 
@@ -109,10 +113,10 @@ class WorksheetHistory {
       return false;
     }
 
-    const { version } = this.#worksheet;
+    const { version } = this.#spreadsheet;
     const undo = entry.redo();
 
-    if (this.#worksheet.version === version) {
+    if (this.#spreadsheet.version === version) {
       return false;
     }
 
@@ -123,4 +127,4 @@ class WorksheetHistory {
   }
 }
 
-export { WorksheetHistory };
+export { SpreadsheetHistory };

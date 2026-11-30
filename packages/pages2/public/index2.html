@@ -13,11 +13,11 @@
     </script>
   </head>
   <body>
-    <worksheet-app id="worksheet-app" style="height: 500px; width: 500px;"></worksheet-app>
+    <spreadsheet-app id="spreadsheet-app" style="height: 500px; width: 500px;"></spreadsheet-app>
     <script type="module">
-      const worksheetApp = document.getElementById('worksheet-app');
+      const spreadsheetApp = document.getElementById('spreadsheet-app');
 
-      worksheetApp?.worksheet?.edit(transaction => {
+      spreadsheetApp?.spreadsheet?.edit(transaction => {
         transaction.setValue(1, 1, 'Hello, World!');
         transaction.setValue(1, 2, 'Aloha!');
         transaction.setFormattings([[{ bold: true }]], 1, 1);

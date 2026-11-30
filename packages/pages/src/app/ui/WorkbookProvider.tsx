@@ -1,33 +1,33 @@
 import { createContext, useContext, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { Worksheet, WorksheetJSON } from '@compulim/spreadsheet';
+import type { Spreadsheet, SpreadsheetJSON } from '@compulim/spreadsheet';
 
 type WorkbookContextValue = {
-  /** Returns the saved JSON of the worksheet, or the JSON of the worksheet itself if never saved. */
-  getWorksheetJSON: (worksheet: Worksheet) => WorksheetJSON;
-  /** Saves the JSON of the worksheet. */
-  setWorksheetJSON: (worksheet: Worksheet, json: WorksheetJSON) => void;
-  /** Writes all saved JSON back to their worksheets. */
+  /** Returns the saved JSON of the spreadsheet, or the JSON of the spreadsheet itself if never saved. */
+  getSpreadsheetJSON: (spreadsheet: Spreadsheet) => SpreadsheetJSON;
+  /** Saves the JSON of the spreadsheet. */
+  setSpreadsheetJSON: (spreadsheet: Spreadsheet, json: SpreadsheetJSON) => void;
+  /** Writes all saved JSON back to their spreadsheets. */
   flush: () => void;
 };
 
 const WorkbookContext = createContext<WorkbookContextValue | undefined>(undefined);
 
-/** Keeps the JSON of every worksheet, saved by worksheet views when they are unmounted. */
+/** Keeps the JSON of every spreadsheet, saved by spreadsheet views when they are unmounted. */
 function WorkbookProvider({ children }: { readonly children?: ReactNode | undefined }) {
-  const jsonsRef = useRef<Map<Worksheet, WorksheetJSON>>(new Map());
+  const jsonsRef = useRef<Map<Spreadsheet, SpreadsheetJSON>>(new Map());
 
   const value = useMemo<WorkbookContextValue>(
     () => ({
       flush: () => {
-        for (const [worksheet, json] of jsonsRef.current) {
-          worksheet.edit(edit => edit.loadJSON(json));
+        for (const [spreadsheet, json] of jsonsRef.current) {
+          spreadsheet.edit(edit => edit.loadJSON(json));
         }
 
         jsonsRef.current.clear();
       },
-      getWorksheetJSON: worksheet => jsonsRef.current.get(worksheet) ?? worksheet.toJSON(),
-      setWorksheetJSON: (worksheet, json) => void jsonsRef.current.set(worksheet, json)
+      getSpreadsheetJSON: spreadsheet => jsonsRef.current.get(spreadsheet) ?? spreadsheet.toJSON(),
+      setSpreadsheetJSON: (spreadsheet, json) => void jsonsRef.current.set(spreadsheet, json)
     }),
     []
   );

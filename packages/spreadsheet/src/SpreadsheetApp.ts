@@ -2,10 +2,11 @@ import { calculate } from './calculator.ts';
 import { formatValue, inferValue, parseTSV, stringifyTSV } from './csv.ts';
 import { formatDisplayValue } from './numberFormats.ts';
 import { getColumnName } from './getColumnName.ts';
-import type { CellFormatting, CellValue } from './Worksheet.ts';
-import { Worksheet } from './Worksheet.ts';
-import { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
-import { type CellPosition, type CellRange, WorksheetSelection } from './WorksheetSelection.ts';
+import type { CellFormatting, CellValue } from './Spreadsheet.ts';
+import { Spreadsheet } from './Spreadsheet.ts';
+import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+import { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';
+import changeEventUndo from './private/changeEventUndo.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
 type RowSlot = { element: HTMLElement; header: HTMLElement; cells: HTMLElement[]; row: number };
@@ -34,37 +35,37 @@ const BORDER_COLOR = '#000';
 const BORDER_OUTSIDE_WIDTH = Math.floor((BORDER_WIDTH - 1) / 2);
 
 /**
- * Returns the border of a cell, or `undefined` if the cell is outside of the worksheet.
+ * Returns the border of a cell, or `undefined` if the cell is outside of the spreadsheet.
  */
-function getBorderOrNone(worksheet: Worksheet, column: number, row: number) {
-  return column >= 0 && row >= 0 && column < worksheet.columnCount && row < worksheet.rowCount
-    ? worksheet.getBorder(column, row)
+function getBorderOrNone(spreadsheet: Spreadsheet, column: number, row: number) {
+  return column >= 0 && row >= 0 && column < spreadsheet.columnCount && row < spreadsheet.rowCount
+    ? spreadsheet.getBorder(column, row)
     : undefined;
 }
 
 /**
  * Returns `true` if there is a border on the grid line on the right of the cell (column may be -1).
  */
-function hasVerticalEdge(worksheet: Worksheet, column: number, row: number) {
-  return !!(getBorderOrNone(worksheet, column, row)?.right || getBorderOrNone(worksheet, column + 1, row)?.left);
+function hasVerticalEdge(spreadsheet: Spreadsheet, column: number, row: number) {
+  return !!(getBorderOrNone(spreadsheet, column, row)?.right || getBorderOrNone(spreadsheet, column + 1, row)?.left);
 }
 
 /**
  * Returns `true` if there is a border on the grid line below the cell (row may be -1).
  */
-function hasHorizontalEdge(worksheet: Worksheet, column: number, row: number) {
-  return !!(getBorderOrNone(worksheet, column, row)?.bottom || getBorderOrNone(worksheet, column, row + 1)?.top);
+function hasHorizontalEdge(spreadsheet: Spreadsheet, column: number, row: number) {
+  return !!(getBorderOrNone(spreadsheet, column, row)?.bottom || getBorderOrNone(spreadsheet, column, row + 1)?.top);
 }
 
 /**
  * Returns `true` if any border ends at or passes through the bottom-right corner of the cell.
  */
-function hasJunction(worksheet: Worksheet, column: number, row: number) {
+function hasJunction(spreadsheet: Spreadsheet, column: number, row: number) {
   return (
-    hasVerticalEdge(worksheet, column, row) ||
-    hasVerticalEdge(worksheet, column, row + 1) ||
-    hasHorizontalEdge(worksheet, column, row) ||
-    hasHorizontalEdge(worksheet, column + 1, row)
+    hasVerticalEdge(spreadsheet, column, row) ||
+    hasVerticalEdge(spreadsheet, column, row + 1) ||
+    hasHorizontalEdge(spreadsheet, column, row) ||
+    hasHorizontalEdge(spreadsheet, column + 1, row)
   );
 }
 
@@ -107,13 +108,13 @@ function escapeHTML(text: string): string {
 }
 
 /**
- * `<worksheet-app>`, a virtualized spreadsheet grid showing the `Worksheet` it owns. Only the visible rows (plus a
+ * `<spreadsheet-app>`, a virtualized spreadsheet grid showing the `Spreadsheet` it owns. Only the visible rows (plus a
  * few extra) are in the DOM, while the scrolling itself is handled by the browser using a native scrollbar on the element
- * sized to the full worksheet.
+ * sized to the full spreadsheet.
  *
  * Public members:
- * - `worksheet`: a newly constructed `Worksheet` owned by the element. The selection (`worksheet.selection`) and the
- *   undo history (`worksheet.undo()`, `worksheet.redo()`) are on the worksheet. Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z
+ * - `spreadsheet`: a newly constructed `Spreadsheet` owned by the element. The selection (`spreadsheet.selection`) and the
+ *   undo history (`spreadsheet.undo()`, `spreadsheet.redo()`) are on the spreadsheet. Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z
  *   redo (Cmd on macOS).
  *
  * Attributes:
@@ -126,15 +127,15 @@ function escapeHTML(text: string): string {
  * list.
  *
  * Events:
- * - `change` (`WorksheetChangeEvent`, bubbles): re-dispatched for every transaction of the worksheet, i.e. every edit
- *   by the user (typing, selecting an allowed value, paste, undo...) or by `worksheet.edit()`. Calling
+ * - `change` (`SpreadsheetChangeEvent`, bubbles): re-dispatched for every transaction of the spreadsheet, i.e. every edit
+ *   by the user (typing, selecting an allowed value, paste, undo...) or by `spreadsheet.edit()`. Calling
  *   `preventDefault()` cancels the transaction, as if nothing had happened.
  * - `lockedit` (`CustomEvent` with the `{ column, row }` of the locked cell).
  */
-class WorksheetApp extends HTMLElement {
+class SpreadsheetApp extends HTMLElement {
   static observedAttributes = ['locked', 'locked-column-count', 'locked-row-count'];
 
-  readonly #worksheet = new Worksheet();
+  readonly #spreadsheet = new Spreadsheet();
 
   #initialized = false;
 
@@ -151,7 +152,7 @@ class WorksheetApp extends HTMLElement {
   /** Cell the selection was extended to (before expanding to merged cells). */
   #focus: CellPosition = { column: 0, row: 0 };
 
-  /** Whether the element itself is setting the selection of the worksheet. */
+  /** Whether the element itself is setting the selection of the spreadsheet. */
   #settingSelection = false;
 
   /** Cell being edited by the editor. */
@@ -265,7 +266,7 @@ class WorksheetApp extends HTMLElement {
     if (
       this.#locked &&
       this.#editMode &&
-      !this.#isEditable(this.#worksheet.selection.activeCell.column, this.#worksheet.selection.activeCell.row)
+      !this.#isEditable(this.#spreadsheet.selection.activeCell.column, this.#spreadsheet.selection.activeCell.row)
     ) {
       this.#cancelEdit();
     }
@@ -279,7 +280,7 @@ class WorksheetApp extends HTMLElement {
     const columnWidth = 100;
     const rowHeight = 24;
     const rowHeaderWidth = 56;
-    const { columnCount, rowCount } = this.#worksheet;
+    const { columnCount, rowCount } = this.#spreadsheet;
 
     this.#columnWidth = columnWidth;
     this.#rowHeight = rowHeight;
@@ -371,7 +372,7 @@ class WorksheetApp extends HTMLElement {
 
     editor.addEventListener('keydown', event => this.#handleEditorKeyDown(event));
     editor.addEventListener('blur', () => this.#editMode && this.#commitEdit());
-    // The native "change" event of the editor is not a change of the worksheet, "change" is dispatched on every edit.
+    // The native "change" event of the editor is not a change of the spreadsheet, "change" is dispatched on every edit.
     editor.addEventListener('change', event => event.stopPropagation());
     editor.addEventListener('input', () => {
       this.#dropdownFilter = editor.value.trim();
@@ -380,7 +381,7 @@ class WorksheetApp extends HTMLElement {
 
     new ResizeObserver(() => this.#scheduleRender()).observe(scroller);
 
-    this.#attachWorksheet();
+    this.#attachSpreadsheet();
     this.#updateLockedCounts();
     this.#setLocked(this.hasAttribute('locked'));
   }
@@ -405,10 +406,10 @@ class WorksheetApp extends HTMLElement {
    * Re-renders what a transaction changed.
    */
   #handleChange = (event: Event) => {
-    const { changes, load, undo, worksheet } = event as WorksheetChangeEvent;
+    const { changes, load, spreadsheet } = event as SpreadsheetChangeEvent;
 
-    if (!this.dispatchEvent(new WorksheetChangeEvent('change', { bubbles: true, changes, load, undo, worksheet }))) {
-      // Canceled, the worksheet reverts the changes. Re-render in case a cell was showing the canceled edit.
+    if (!this.dispatchEvent(new SpreadsheetChangeEvent('change', { bubbles: true, changes, load, spreadsheet }))) {
+      // Canceled, the spreadsheet reverts the changes. Re-render in case a cell was showing the canceled edit.
       event.preventDefault();
       this.#contentDirty = true;
       this.#scheduleRender();
@@ -417,12 +418,12 @@ class WorksheetApp extends HTMLElement {
     }
 
     // Undo or redo discards the pending edit.
-    !load && !undo && this.#cancelEdit();
+    !load && !changeEventUndo.has(event) && this.#cancelEdit();
 
     for (const change of changes) {
       if (change.type === 'value') {
         const { x, y: row } = change;
-        const merge = row < this.#firstRow ? this.#worksheet.getMerges(x, row, 1, 1)[0] : undefined;
+        const merge = row < this.#firstRow ? this.#spreadsheet.getMerges(x, row, 1, 1)[0] : undefined;
 
         // Only re-render if the changed cell is currently rendered (or a merged cell extending into the rendered rows).
         if (
@@ -448,7 +449,7 @@ class WorksheetApp extends HTMLElement {
     this.#updateSelection();
 
     if (!this.#settingSelection) {
-      const { activeCell, focus } = this.#worksheet.selection;
+      const { activeCell, focus } = this.#spreadsheet.selection;
 
       this.#editMode && this.#commitEdit();
       this.#focus = focus;
@@ -469,7 +470,7 @@ class WorksheetApp extends HTMLElement {
    * Returns the top-left cell of the merged cell containing the cell, or the cell itself if not merged.
    */
   #toMergeStart(cell: CellPosition): CellPosition {
-    const merge = this.#worksheet.getMerges(cell.column, cell.row, 1, 1)[0];
+    const merge = this.#spreadsheet.getMerges(cell.column, cell.row, 1, 1)[0];
 
     return merge ? { column: merge.x, row: merge.y } : cell;
   }
@@ -478,21 +479,21 @@ class WorksheetApp extends HTMLElement {
    * Returns the bottom-right cell of the merged cell containing the cell, or the cell itself if not merged.
    */
   #toMergeEnd(cell: CellPosition): CellPosition {
-    const merge = this.#worksheet.getMerges(cell.column, cell.row, 1, 1)[0];
+    const merge = this.#spreadsheet.getMerges(cell.column, cell.row, 1, 1)[0];
 
     return merge ? { column: merge.x + merge.width - 1, row: merge.y + merge.height - 1 } : cell;
   }
 
-  get worksheet(): Worksheet {
-    return this.#worksheet;
+  get spreadsheet(): Spreadsheet {
+    return this.#spreadsheet;
   }
 
-  #attachWorksheet() {
-    const worksheet = this.#worksheet;
+  #attachSpreadsheet() {
+    const spreadsheet = this.#spreadsheet;
 
-    worksheet.addEventListener('change', this.#handleChange);
-    worksheet.addEventListener('selectionchange', this.#handleSelectionChange);
-    worksheet.addEventListener('columnwidthchange', this.#handleColumnWidthChange);
+    spreadsheet.addEventListener('change', this.#handleChange);
+    spreadsheet.addEventListener('selectionchange', this.#handleSelectionChange);
+    spreadsheet.addEventListener('columnwidthchange', this.#handleColumnWidthChange);
 
     for (let column = 0; column < this.#columnCount; column++) {
       this.#applyColumnWidth(column);
@@ -520,7 +521,7 @@ class WorksheetApp extends HTMLElement {
     if (
       locked &&
       this.#editMode &&
-      !this.#isEditable(this.#worksheet.selection.activeCell.column, this.#worksheet.selection.activeCell.row)
+      !this.#isEditable(this.#spreadsheet.selection.activeCell.column, this.#spreadsheet.selection.activeCell.row)
     ) {
       this.#cancelEdit();
     }
@@ -536,7 +537,7 @@ class WorksheetApp extends HTMLElement {
   }
 
   /**
-   * Selects from an anchor to a focus. The worksheet snaps the anchor to the start of its merged cell and expands the
+   * Selects from an anchor to a focus. The spreadsheet snaps the anchor to the start of its merged cell and expands the
    * range to cover merged cells.
    */
   #setSelection(anchor: CellPosition, focus: CellPosition = anchor) {
@@ -545,7 +546,7 @@ class WorksheetApp extends HTMLElement {
     this.#focus = this.#clamp(focus);
 
     this.#setSelectionObject(
-      new WorksheetSelection(activeCell, {
+      new SpreadsheetSelection(activeCell, {
         left: Math.min(activeCell.column, this.#focus.column),
         top: Math.min(activeCell.row, this.#focus.row),
         right: Math.max(activeCell.column, this.#focus.column),
@@ -554,11 +555,11 @@ class WorksheetApp extends HTMLElement {
     );
   }
 
-  #setSelectionObject(selection: WorksheetSelection) {
+  #setSelectionObject(selection: SpreadsheetSelection) {
     this.#settingSelection = true;
 
     try {
-      this.#worksheet.selection = selection;
+      this.#spreadsheet.selection = selection;
     } finally {
       this.#settingSelection = false;
     }
@@ -578,7 +579,12 @@ class WorksheetApp extends HTMLElement {
     for (let changed = true; changed;) {
       changed = false;
 
-      for (const { x, y, width, height } of this.#worksheet.getMerges(left, top, right - left + 1, bottom - top + 1)) {
+      for (const { x, y, width, height } of this.#spreadsheet.getMerges(
+        left,
+        top,
+        right - left + 1,
+        bottom - top + 1
+      )) {
         if (x < left || y < top || x + width - 1 > right || y + height - 1 > bottom) {
           left = Math.min(left, x);
           top = Math.min(top, y);
@@ -744,7 +750,7 @@ class WorksheetApp extends HTMLElement {
     // Tall merged cells are drawn by their first rendered row, which changes with the first row.
     const forceContent =
       this.#contentDirty ||
-      (firstRow !== this.#firstRow && this.#worksheet.getMerges().some(({ height }) => height > 1));
+      (firstRow !== this.#firstRow && this.#spreadsheet.getMerges().some(({ height }) => height > 1));
 
     this.#firstRow = firstRow;
 
@@ -826,18 +832,18 @@ class WorksheetApp extends HTMLElement {
   }
 
   /**
-   * Returns the width of a column of the current worksheet.
+   * Returns the width of a column of the current spreadsheet.
    */
   #getColumnWidth(column: number) {
-    return column >= 0 && column < this.#columnCount ? this.#worksheet.getColumnWidth(column) : this.#columnWidth;
+    return column >= 0 && column < this.#columnCount ? this.#spreadsheet.getColumnWidth(column) : this.#columnWidth;
   }
 
   /**
-   * Sets the width of a column of the current worksheet.
+   * Sets the width of a column of the current spreadsheet.
    */
   #setColumnWidth(column: number, width: number) {
     if (column >= 0 && column < this.#columnCount) {
-      this.#worksheet.setColumnWidth(column, Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
+      this.#spreadsheet.setColumnWidth(column, Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
     }
   }
 
@@ -881,19 +887,20 @@ class WorksheetApp extends HTMLElement {
 
     let width = context.measureText(getColumnName(column)).width;
 
-    const formattings = this.#worksheet.getFormattings(column, 0, 1, this.#rowCount);
-    const values = this.#worksheet.getValues(column, 0, 1, this.#rowCount);
+    const formattings = this.#spreadsheet.getFormattings(column, 0, 1, this.#rowCount);
+    const values = this.#spreadsheet.getValues(column, 0, 1, this.#rowCount);
 
     for (let row = 0; row < values.length; row++) {
-      const merge = this.#worksheet.getMerges(column, row, 1, 1)[0];
+      const merge = this.#spreadsheet.getMerges(column, row, 1, 1)[0];
 
       // Content of a merged cell is in its top-left cell, and spans all merged columns.
       if (merge && row !== merge.y) {
         continue;
       }
 
-      const value = merge ? this.#worksheet.getValue(merge.x, row) : values[row]![0];
-      const format = (merge ? this.#worksheet.getFormattings(merge.x, row, 1, 1)[0]![0] : formattings[row]![0])!.format;
+      const value = merge ? this.#spreadsheet.getValue(merge.x, row) : values[row]![0];
+      const format = (merge ? this.#spreadsheet.getFormattings(merge.x, row, 1, 1)[0]![0] : formattings[row]![0])!
+        .format;
       let otherColumnsWidth = 0;
 
       if (merge) {
@@ -959,8 +966,8 @@ class WorksheetApp extends HTMLElement {
 
   #renderRowContent(slot: RowSlot) {
     const { cells, row } = slot;
-    const worksheet = this.#worksheet;
-    const merges = worksheet.getMerges(0, row, this.#columnCount, 1).sort((a, b) => a.x - b.x);
+    const spreadsheet = this.#spreadsheet;
+    const merges = spreadsheet.getMerges(0, row, this.#columnCount, 1).sort((a, b) => a.x - b.x);
     // Frozen rows are always rendered, other rows only from the first rendered row.
     const firstRenderedRow = this.#frozenRows.includes(slot) ? 0 : this.#firstRow;
     let mergeIndex = 0;
@@ -1015,9 +1022,9 @@ class WorksheetApp extends HTMLElement {
         cell.style.position = top ? 'relative' : '';
       }
 
-      const value = worksheet.getValue(x, y);
+      const value = spreadsheet.getValue(x, y);
       const type = typeof value;
-      const formatting = worksheet.getFormattings(x, y, 1, 1)[0]![0];
+      const formatting = spreadsheet.getFormattings(x, y, 1, 1)[0]![0];
       // Number formats only apply to numbers, decorations (e.g. currency sign) are added by CSS.
       const format = (type === 'number' && formatting?.format) || '';
       const { negative, text } = formatDisplayValue(value, formatting?.format);
@@ -1038,7 +1045,7 @@ class WorksheetApp extends HTMLElement {
       }
 
       cell.classList.toggle('grid__cell--negative', negative);
-      cell.classList.toggle('grid__cell--allowed-values', !!worksheet.getAllowedValues(x, y));
+      cell.classList.toggle('grid__cell--allowed-values', !!spreadsheet.getAllowedValues(x, y));
 
       const decorations = [formatting?.underline && 'underline', formatting?.strikethrough && 'line-through']
         .filter(Boolean)
@@ -1074,7 +1081,7 @@ class WorksheetApp extends HTMLElement {
         color ? (cell.dataset['color'] = color) : delete cell.dataset['color'];
       }
 
-      const shadow = this.#getBorderShadow(worksheet, x, y, lastColumn, lastRow);
+      const shadow = this.#getBorderShadow(spreadsheet, x, y, lastColumn, lastRow);
 
       // Compare with the last set value, as the browser normalizes `style.boxShadow`.
       if ((cell.dataset['border'] || '') !== shadow) {
@@ -1082,7 +1089,7 @@ class WorksheetApp extends HTMLElement {
         cell.style.boxShadow = shadow;
       }
 
-      const corners = this.#getBorderCorners(worksheet, x, y, lastColumn, lastRow);
+      const corners = this.#getBorderCorners(spreadsheet, x, y, lastColumn, lastRow);
 
       if ((cell.dataset['borderCorners'] || '') !== corners) {
         cell.dataset['borderCorners'] = corners;
@@ -1100,7 +1107,7 @@ class WorksheetApp extends HTMLElement {
    * `lastColumn` and `lastRow` are the last column and row of a merged cell.
    */
   #getBorderShadow(
-    worksheet: Worksheet,
+    spreadsheet: Spreadsheet,
     column: number,
     row: number,
     lastColumn: number = column,
@@ -1110,13 +1117,13 @@ class WorksheetApp extends HTMLElement {
     const shadows: string[] = [];
 
     // Edges along a merged cell only span its full size if present in every column or row, otherwise drawn by segments.
-    this.#every(row, lastRow, r => hasVerticalEdge(worksheet, lastColumn, r)) &&
+    this.#every(row, lastRow, r => hasVerticalEdge(spreadsheet, lastColumn, r)) &&
       shadows.push(`inset -${inside}px 0 ${BORDER_COLOR}`);
-    this.#every(column, lastColumn, c => hasHorizontalEdge(worksheet, c, lastRow)) &&
+    this.#every(column, lastColumn, c => hasHorizontalEdge(spreadsheet, c, lastRow)) &&
       shadows.push(`inset 0 -${inside}px ${BORDER_COLOR}`);
-    this.#every(row, lastRow, r => hasVerticalEdge(worksheet, column - 1, r)) &&
+    this.#every(row, lastRow, r => hasVerticalEdge(spreadsheet, column - 1, r)) &&
       shadows.push(`inset ${BORDER_OUTSIDE_WIDTH}px 0 ${BORDER_COLOR}`);
-    this.#every(column, lastColumn, c => hasHorizontalEdge(worksheet, c, row - 1)) &&
+    this.#every(column, lastColumn, c => hasHorizontalEdge(spreadsheet, c, row - 1)) &&
       shadows.push(`inset 0 ${BORDER_OUTSIDE_WIDTH}px ${BORDER_COLOR}`);
 
     return shadows.length ? [...shadows, 'var(--grid-line-shadow)'].join(', ') : '';
@@ -1129,7 +1136,7 @@ class WorksheetApp extends HTMLElement {
    * `lastColumn` and `lastRow` are the last column and row of a merged cell.
    */
   #getBorderCorners(
-    worksheet: Worksheet,
+    spreadsheet: Spreadsheet,
     column: number,
     row: number,
     lastColumn: number = column,
@@ -1140,30 +1147,30 @@ class WorksheetApp extends HTMLElement {
     const fill = `linear-gradient(${BORDER_COLOR}, ${BORDER_COLOR})`;
     const layers: string[] = [];
 
-    hasJunction(worksheet, lastColumn, lastRow) &&
+    hasJunction(spreadsheet, lastColumn, lastRow) &&
       layers.push(`${fill} right bottom / ${inside}px ${inside}px no-repeat`);
-    hasJunction(worksheet, column - 1, lastRow) &&
+    hasJunction(spreadsheet, column - 1, lastRow) &&
       layers.push(`${fill} left bottom / ${outside}px ${inside}px no-repeat`);
-    hasJunction(worksheet, lastColumn, row - 1) &&
+    hasJunction(spreadsheet, lastColumn, row - 1) &&
       layers.push(`${fill} right top / ${inside}px ${outside}px no-repeat`);
-    hasJunction(worksheet, column - 1, row - 1) &&
+    hasJunction(spreadsheet, column - 1, row - 1) &&
       layers.push(`${fill} left top / ${outside}px ${outside}px no-repeat`);
 
     // Segments of edges present along only some columns or rows of a merged cell.
-    const bottomPartial = !this.#every(column, lastColumn, c => hasHorizontalEdge(worksheet, c, lastRow));
-    const topPartial = !this.#every(column, lastColumn, c => hasHorizontalEdge(worksheet, c, row - 1));
-    const rightPartial = !this.#every(row, lastRow, r => hasVerticalEdge(worksheet, lastColumn, r));
-    const leftPartial = !this.#every(row, lastRow, r => hasVerticalEdge(worksheet, column - 1, r));
+    const bottomPartial = !this.#every(column, lastColumn, c => hasHorizontalEdge(spreadsheet, c, lastRow));
+    const topPartial = !this.#every(column, lastColumn, c => hasHorizontalEdge(spreadsheet, c, row - 1));
+    const rightPartial = !this.#every(row, lastRow, r => hasVerticalEdge(spreadsheet, lastColumn, r));
+    const leftPartial = !this.#every(row, lastRow, r => hasVerticalEdge(spreadsheet, column - 1, r));
 
     for (let c = column; c <= lastColumn; c++) {
       const x = this.#columnOffset(c) - this.#columnOffset(column);
       const width = this.#getColumnWidth(c);
 
       bottomPartial &&
-        hasHorizontalEdge(worksheet, c, lastRow) &&
+        hasHorizontalEdge(spreadsheet, c, lastRow) &&
         layers.push(`${fill} ${x}px bottom / ${width}px ${inside}px no-repeat`);
       topPartial &&
-        hasHorizontalEdge(worksheet, c, row - 1) &&
+        hasHorizontalEdge(spreadsheet, c, row - 1) &&
         layers.push(`${fill} ${x}px top / ${width}px ${outside}px no-repeat`);
     }
 
@@ -1171,10 +1178,10 @@ class WorksheetApp extends HTMLElement {
       const y = (r - row) * this.#rowHeight;
 
       rightPartial &&
-        hasVerticalEdge(worksheet, lastColumn, r) &&
+        hasVerticalEdge(spreadsheet, lastColumn, r) &&
         layers.push(`${fill} right ${y}px / ${inside}px ${this.#rowHeight}px no-repeat`);
       leftPartial &&
-        hasVerticalEdge(worksheet, column - 1, r) &&
+        hasVerticalEdge(spreadsheet, column - 1, r) &&
         layers.push(`${fill} left ${y}px / ${outside}px ${this.#rowHeight}px no-repeat`);
     }
 
@@ -1195,7 +1202,7 @@ class WorksheetApp extends HTMLElement {
   }
 
   #renderRowSelection({ header, row }: Pick<RowSlot, 'header' | 'row'>) {
-    const { top, bottom } = this.#worksheet.selection.range;
+    const { top, bottom } = this.#spreadsheet.selection.range;
 
     header.classList.toggle('grid__row-header--selected', row >= top && row <= bottom);
   }
@@ -1203,25 +1210,25 @@ class WorksheetApp extends HTMLElement {
   #updateSelection() {
     const rowHeight = this.#rowHeight;
     const rowHeaderWidth = this.#rowHeaderWidth;
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
     const rangeStyle = this.#rangeOverlay.style;
     const activeStyle = this.#activeOverlay.style;
-    const anchorEnd = this.#toMergeEnd(this.#worksheet.selection.activeCell);
+    const anchorEnd = this.#toMergeEnd(this.#spreadsheet.selection.activeCell);
 
     rangeStyle.left = `${rowHeaderWidth + this.#columnOffset(left)}px`;
     rangeStyle.top = `${top * rowHeight}px`;
     rangeStyle.width = `${this.#columnOffset(right + 1) - this.#columnOffset(left)}px`;
     rangeStyle.height = `${(bottom - top + 1) * rowHeight}px`;
     this.#rangeOverlay.hidden =
-      left === this.#worksheet.selection.activeCell.column &&
+      left === this.#spreadsheet.selection.activeCell.column &&
       right === anchorEnd.column &&
-      top === this.#worksheet.selection.activeCell.row &&
+      top === this.#spreadsheet.selection.activeCell.row &&
       bottom === anchorEnd.row;
 
-    activeStyle.left = `${rowHeaderWidth + this.#columnOffset(this.#worksheet.selection.activeCell.column)}px`;
-    activeStyle.width = `${this.#columnOffset(anchorEnd.column + 1) - this.#columnOffset(this.#worksheet.selection.activeCell.column)}px`;
-    activeStyle.top = `${this.#worksheet.selection.activeCell.row * rowHeight}px`;
-    activeStyle.height = `${(anchorEnd.row - this.#worksheet.selection.activeCell.row + 1) * rowHeight}px`;
+    activeStyle.left = `${rowHeaderWidth + this.#columnOffset(this.#spreadsheet.selection.activeCell.column)}px`;
+    activeStyle.width = `${this.#columnOffset(anchorEnd.column + 1) - this.#columnOffset(this.#spreadsheet.selection.activeCell.column)}px`;
+    activeStyle.top = `${this.#spreadsheet.selection.activeCell.row * rowHeight}px`;
+    activeStyle.height = `${(anchorEnd.row - this.#spreadsheet.selection.activeCell.row + 1) * rowHeight}px`;
 
     this.#columnHeaders.forEach((header, column) =>
       header.classList.toggle('grid__column-header--selected', column >= left && column <= right)
@@ -1243,8 +1250,8 @@ class WorksheetApp extends HTMLElement {
       return;
     }
 
-    const { column, row } = this.#worksheet.selection.activeCell;
-    const allowedValues = this.#isEditable(column, row) ? this.#worksheet.getAllowedValues(column, row) : undefined;
+    const { column, row } = this.#spreadsheet.selection.activeCell;
+    const allowedValues = this.#isEditable(column, row) ? this.#spreadsheet.getAllowedValues(column, row) : undefined;
 
     // The editor covers the cell, so it shows the down chevron of the cell too.
     this.#editor.classList.toggle('grid__editor--allowed-values', !!allowedValues);
@@ -1264,7 +1271,7 @@ class WorksheetApp extends HTMLElement {
       ? allowedValues.filter(value => formatValue(value).toLowerCase().includes(filter))
       : allowedValues;
     // Empty cells match the empty value.
-    const current = this.#worksheet.getValue(column, row) ?? '';
+    const current = this.#spreadsheet.getValue(column, row) ?? '';
     const exactIndex = filter ? values.findIndex(value => formatValue(value).toLowerCase() === filter) : -1;
 
     this.#dropdownValues = values;
@@ -1336,7 +1343,7 @@ class WorksheetApp extends HTMLElement {
    * cell can only be cleared if `''` is one of the allowed values.
    */
   #isAllowed(column: number, row: number, value: CellValue) {
-    const allowedValues = this.#worksheet.getAllowedValues(column, row);
+    const allowedValues = this.#spreadsheet.getAllowedValues(column, row);
 
     return !allowedValues || allowedValues.some(allowed => Object.is(allowed, value));
   }
@@ -1344,11 +1351,11 @@ class WorksheetApp extends HTMLElement {
   /** Sets a value from the dropdown to the active cell, discarding the pending edit. */
   #selectDropdownValue(index: number) {
     const value = this.#dropdownValues[index];
-    const { column, row } = this.#worksheet.selection.activeCell;
+    const { column, row } = this.#spreadsheet.selection.activeCell;
 
     this.#cancelEdit();
 
-    value !== undefined && this.#worksheet.edit(edit => edit.setValue(column, row, value));
+    value !== undefined && this.#spreadsheet.edit(edit => edit.setValue(column, row, value));
   }
 
   // #endregion
@@ -1367,10 +1374,10 @@ class WorksheetApp extends HTMLElement {
    */
   #move(deltaColumn: number, deltaRow: number, extend: boolean) {
     if (extend) {
-      return this.#select(this.#worksheet.selection.activeCell, this.#extendFocus(deltaColumn, deltaRow));
+      return this.#select(this.#spreadsheet.selection.activeCell, this.#extendFocus(deltaColumn, deltaRow));
     }
 
-    const from = this.#worksheet.selection.activeCell;
+    const from = this.#spreadsheet.selection.activeCell;
     const preferred = this.#preferred;
     const end = this.#toMergeEnd(from);
     // Moving right or down skips the rest of a merged cell. Moving vertically out of a merged cell keeps the column
@@ -1396,7 +1403,7 @@ class WorksheetApp extends HTMLElement {
    * skipping positions that select the same range because merged cells already cover them.
    */
   #extendFocus(deltaColumn: number, deltaRow: number): CellPosition {
-    const selection = this.#worksheet.selection.range;
+    const selection = this.#spreadsheet.selection.range;
     let focus = this.#focus;
 
     for (;;) {
@@ -1406,7 +1413,7 @@ class WorksheetApp extends HTMLElement {
         return this.#focus;
       }
 
-      const range = this.#rangeOf(this.#worksheet.selection.activeCell, next);
+      const range = this.#rangeOf(this.#spreadsheet.selection.activeCell, next);
 
       if (
         range.left !== selection.left ||
@@ -1425,21 +1432,21 @@ class WorksheetApp extends HTMLElement {
    * Moves the active cell within the selection (Enter / Tab), wrapping around like Excel when a range is selected.
    */
   #moveWithinSelection(deltaColumn: number, deltaRow: number) {
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
 
-    const end = this.#toMergeEnd(this.#worksheet.selection.activeCell);
+    const end = this.#toMergeEnd(this.#spreadsheet.selection.activeCell);
 
     // A single (possibly merged) cell is selected.
     if (
-      left === this.#worksheet.selection.activeCell.column &&
+      left === this.#spreadsheet.selection.activeCell.column &&
       right === end.column &&
-      top === this.#worksheet.selection.activeCell.row &&
+      top === this.#spreadsheet.selection.activeCell.row &&
       bottom === end.row
     ) {
       return this.#move(deltaColumn, deltaRow, false);
     }
 
-    let { column, row } = this.#worksheet.selection.activeCell;
+    let { column, row } = this.#spreadsheet.selection.activeCell;
 
     // Skips cells covered by a merged cell other than its top-left cell, which is visited once.
     for (let count = (right - left + 1) * (bottom - top + 1); count > 0; count--) {
@@ -1472,8 +1479,10 @@ class WorksheetApp extends HTMLElement {
 
     // Keep the selected range, only move the active cell within it.
     this.#editMode && this.#commitEdit();
-    this.#setSelectionObject(new WorksheetSelection(this.#toMergeStart({ column, row }), { left, top, right, bottom }));
-    this.#scrollIntoView(this.#worksheet.selection.activeCell);
+    this.#setSelectionObject(
+      new SpreadsheetSelection(this.#toMergeStart({ column, row }), { left, top, right, bottom })
+    );
+    this.#scrollIntoView(this.#spreadsheet.selection.activeCell);
   }
 
   #handleKeyDown(event: KeyboardEvent) {
@@ -1488,7 +1497,7 @@ class WorksheetApp extends HTMLElement {
       1,
       Math.floor((this.clientHeight - this.#headerHeight - frozenHeight) / this.#rowHeight) - 1
     );
-    const { column, row } = shiftKey ? this.#focus : this.#worksheet.selection.activeCell;
+    const { column, row } = shiftKey ? this.#focus : this.#spreadsheet.selection.activeCell;
 
     // Alt+ArrowDown on a cell with allowed values opens the editor to pick a value, same as Excel.
     if (event.altKey && !shiftKey && !ctrlKey && key === 'ArrowDown' && this.#dropdownValues.length) {
@@ -1502,8 +1511,8 @@ class WorksheetApp extends HTMLElement {
     if (event.altKey && !shiftKey && !ctrlKey && key.startsWith('Arrow')) {
       event.preventDefault();
 
-      const { left, top, right, bottom } = this.#worksheet.selection.range;
-      const end = this.#toMergeEnd(this.#worksheet.selection.activeCell);
+      const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+      const end = this.#toMergeEnd(this.#spreadsheet.selection.activeCell);
       const next = {
         column:
           key === 'ArrowLeft'
@@ -1515,7 +1524,7 @@ class WorksheetApp extends HTMLElement {
       };
       const activeCell = this.#toMergeStart(next);
 
-      this.#setSelectionObject(new WorksheetSelection(activeCell, { left, top, right, bottom }));
+      this.#setSelectionObject(new SpreadsheetSelection(activeCell, { left, top, right, bottom }));
       this.#scrollIntoView(activeCell);
 
       return;
@@ -1570,7 +1579,7 @@ class WorksheetApp extends HTMLElement {
 
       case 'Escape':
         event.preventDefault();
-        this.#select(this.#worksheet.selection.activeCell);
+        this.#select(this.#spreadsheet.selection.activeCell);
 
         return;
 
@@ -1594,11 +1603,11 @@ class WorksheetApp extends HTMLElement {
         } else if (ctrlKey && !event.altKey && key.toLowerCase() === 'z' && !shiftKey) {
           // Undo, the editor handles its own undo as keystrokes inside it do not reach here.
           event.preventDefault();
-          this.#worksheet.undo();
+          this.#spreadsheet.undo();
         } else if (ctrlKey && !event.altKey && (key.toLowerCase() === 'y' || key.toLowerCase() === 'z')) {
           // Redo: Ctrl+Y or Ctrl+Shift+Z.
           event.preventDefault();
-          this.#worksheet.redo();
+          this.#spreadsheet.redo();
         } else if (key.length === 1 && !ctrlKey && !event.altKey) {
           // Printable character: start editing, replacing the content (same as Excel).
           event.preventDefault();
@@ -1697,19 +1706,19 @@ class WorksheetApp extends HTMLElement {
 
       this.#dragging = 'column';
       shiftKey
-        ? this.#selectKeepingScroll(this.#worksheet.selection.activeCell, { column, row: this.#rowCount - 1 })
+        ? this.#selectKeepingScroll(this.#spreadsheet.selection.activeCell, { column, row: this.#rowCount - 1 })
         : this.#selectKeepingScroll({ column, row: 0 }, { column, row: this.#rowCount - 1 });
     } else if (target.closest('.grid__row-header')) {
       this.#dragging = 'row';
       shiftKey
-        ? this.#selectKeepingScroll(this.#worksheet.selection.activeCell, {
+        ? this.#selectKeepingScroll(this.#spreadsheet.selection.activeCell, {
             column: this.#columnCount - 1,
             row: cell.row
           })
         : this.#selectKeepingScroll({ column: 0, row: cell.row }, { column: this.#columnCount - 1, row: cell.row });
     } else {
       this.#dragging = 'cell';
-      shiftKey ? this.#select(this.#worksheet.selection.activeCell, cell) : this.#select(cell);
+      shiftKey ? this.#select(this.#spreadsheet.selection.activeCell, cell) : this.#select(cell);
     }
 
     this.setPointerCapture(event.pointerId);
@@ -1741,11 +1750,17 @@ class WorksheetApp extends HTMLElement {
     const cell = this.#cellFromPoint(event);
 
     if (this.#dragging === 'column') {
-      this.#selectKeepingScroll(this.#worksheet.selection.activeCell, { column: cell.column, row: this.#rowCount - 1 });
+      this.#selectKeepingScroll(this.#spreadsheet.selection.activeCell, {
+        column: cell.column,
+        row: this.#rowCount - 1
+      });
     } else if (this.#dragging === 'row') {
-      this.#selectKeepingScroll(this.#worksheet.selection.activeCell, { column: this.#columnCount - 1, row: cell.row });
+      this.#selectKeepingScroll(this.#spreadsheet.selection.activeCell, {
+        column: this.#columnCount - 1,
+        row: cell.row
+      });
     } else if (cell.column !== this.#focus.column || cell.row !== this.#focus.row) {
-      this.#select(this.#worksheet.selection.activeCell, cell);
+      this.#select(this.#spreadsheet.selection.activeCell, cell);
     }
   }
 
@@ -1802,7 +1817,7 @@ class WorksheetApp extends HTMLElement {
    * Returns the columns to resize when resizing a column: all selected columns if the column is part of a whole-column selection, otherwise only the column.
    */
   #columnsToResize(column: number): number[] {
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
 
     if (top === 0 && bottom === this.#rowCount - 1 && column >= left && column <= right) {
       return Array.from({ length: right - left + 1 }, (_, index) => left + index);
@@ -1843,7 +1858,7 @@ class WorksheetApp extends HTMLElement {
    * Returns `false` if the cell is locked.
    */
   #startEdit(initialText?: string): boolean {
-    const { column, row } = this.#worksheet.selection.activeCell;
+    const { column, row } = this.#spreadsheet.selection.activeCell;
 
     if (!this.#isEditable(column, row)) {
       this.dispatchEvent(new CustomEvent('lockedit', { detail: { column, row } }));
@@ -1851,10 +1866,10 @@ class WorksheetApp extends HTMLElement {
       return false;
     }
 
-    this.#scrollIntoView(this.#worksheet.selection.activeCell);
+    this.#scrollIntoView(this.#spreadsheet.selection.activeCell);
 
     const editor = this.#editor;
-    const value = this.#worksheet.getValue(column, row);
+    const value = this.#spreadsheet.getValue(column, row);
 
     this.#positionEditor();
     editor.value = initialText ?? formatValue(value);
@@ -1873,12 +1888,12 @@ class WorksheetApp extends HTMLElement {
 
   /** Commits the editor value to the active cell. */
   #positionEditor() {
-    const { column, row } = this.#worksheet.selection.activeCell;
+    const { column, row } = this.#spreadsheet.selection.activeCell;
     const style = this.#editor.style;
 
     style.left = `${this.#rowHeaderWidth + this.#columnOffset(column)}px`;
     style.top = `${row * this.#rowHeight}px`;
-    const end = this.#toMergeEnd(this.#worksheet.selection.activeCell);
+    const end = this.#toMergeEnd(this.#spreadsheet.selection.activeCell);
 
     style.width = `${this.#columnOffset(end.column + 1) - this.#columnOffset(column)}px`;
     style.height = `${(end.row - row + 1) * this.#rowHeight}px`;
@@ -1896,7 +1911,7 @@ class WorksheetApp extends HTMLElement {
 
     this.#closeEditor();
 
-    if (this.#worksheet.getAllowedValues(column, row)) {
+    if (this.#spreadsheet.getAllowedValues(column, row)) {
       // Only the highlighted allowed value can be set, or the cell can be cleared if `''` is allowed. Otherwise, the edit
       // is discarded.
       const value = dropdownValue ?? (text.trim() ? undefined : '');
@@ -1904,13 +1919,13 @@ class WorksheetApp extends HTMLElement {
       this.#isEditable(column, row) &&
         value !== undefined &&
         this.#isAllowed(column, row, value) &&
-        this.#worksheet.edit(edit => edit.setValue(column, row, value));
+        this.#spreadsheet.edit(edit => edit.setValue(column, row, value));
     } else if (this.#isEditable(column, row)) {
       // Leading apostrophe forces the value to be text, same as Excel.
       // Leading "=" evaluates a simple arithmetic formula and stores only the result; invalid formulas are kept as text.
       const result = text.startsWith('=') ? calculate(text.slice(1)) : undefined;
 
-      this.#worksheet.edit(edit =>
+      this.#spreadsheet.edit(edit =>
         edit.setValue(column, row, text.startsWith("'") ? text.slice(1) : (result ?? inferValue(text)))
       );
     }
@@ -1979,12 +1994,12 @@ class WorksheetApp extends HTMLElement {
 
   /** Clears all editable cells in the selection, except cells with allowed values that do not allow empty. */
   #clearSelection() {
-    const worksheet = this.#worksheet;
+    const spreadsheet = this.#spreadsheet;
 
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
     let skipped = false;
 
-    worksheet.edit(edit => {
+    spreadsheet.edit(edit => {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
           if (this.#isEditable(column, row)) {
@@ -1996,7 +2011,7 @@ class WorksheetApp extends HTMLElement {
       }
     });
 
-    skipped && this.dispatchEvent(new CustomEvent('lockedit', { detail: this.#worksheet.selection.activeCell }));
+    skipped && this.dispatchEvent(new CustomEvent('lockedit', { detail: this.#spreadsheet.selection.activeCell }));
   }
 
   // #endregion
@@ -2004,17 +2019,17 @@ class WorksheetApp extends HTMLElement {
   // #region Clipboard
 
   #getSelectedValues(): CellValue[][] {
-    const worksheet = this.#worksheet;
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const spreadsheet = this.#spreadsheet;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
 
     const values: CellValue[][] = [];
 
-    if (worksheet) {
+    if (spreadsheet) {
       for (let row = top; row <= bottom; row++) {
         const rowValues: CellValue[] = [];
 
         for (let column = left; column <= right; column++) {
-          rowValues.push(worksheet.getValue(column, row) ?? '');
+          rowValues.push(spreadsheet.getValue(column, row) ?? '');
         }
 
         values.push(rowValues);
@@ -2032,9 +2047,9 @@ class WorksheetApp extends HTMLElement {
     event.preventDefault();
 
     const values = this.#getSelectedValues();
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
     // Formatting (excluding borders) is embedded in the HTML flavor only, so plain text editors get plain values.
-    const formattings = this.#worksheet.getFormattings(left, top, right - left + 1, bottom - top + 1);
+    const formattings = this.#spreadsheet.getFormattings(left, top, right - left + 1, bottom - top + 1);
 
     // Excel and Excel Web App understand both plain text (tab-separated) and HTML tables.
     event.clipboardData.setData('text/plain', `${stringifyTSV(values)}\r\n`);
@@ -2058,7 +2073,7 @@ class WorksheetApp extends HTMLElement {
   }
 
   #handlePaste(event: ClipboardEvent) {
-    const worksheet = this.#worksheet;
+    const spreadsheet = this.#spreadsheet;
 
     if (event.target !== this || !event.clipboardData) {
       return;
@@ -2081,7 +2096,7 @@ class WorksheetApp extends HTMLElement {
 
     const dataRows = values.length;
     const dataColumns = Math.max(...values.map(row => row.length));
-    const { left, top, right, bottom } = this.#worksheet.selection.range;
+    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
     const selectedRows = bottom - top + 1;
     const selectedColumns = right - left + 1;
 
@@ -2091,7 +2106,7 @@ class WorksheetApp extends HTMLElement {
     const pasteColumns = Math.min(tile ? selectedColumns : dataColumns, this.#columnCount - left);
     let skipped = false;
 
-    worksheet.edit(edit => {
+    spreadsheet.edit(edit => {
       for (let rowOffset = 0; rowOffset < pasteRows; rowOffset++) {
         const rowValues = values[rowOffset % dataRows]!;
 
@@ -2131,6 +2146,6 @@ class WorksheetApp extends HTMLElement {
   // #endregion
 }
 
-customElements.get('worksheet-app') || customElements.define('worksheet-app', WorksheetApp);
+customElements.get('spreadsheet-app') || customElements.define('spreadsheet-app', SpreadsheetApp);
 
-export { WorksheetApp };
+export { SpreadsheetApp };

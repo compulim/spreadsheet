@@ -10,16 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Initial public release
-- Allowed values: `edit.setAllowedValues(x, y, values)` and `Worksheet#getAllowedValues(x, y)` restrict a cell to a list of values, shown as a filterable dropdown in `<worksheet-app>` and saved by `toJSON()`
+- Allowed values: `edit.setAllowedValues(x, y, values)` and `Spreadsheet#getAllowedValues(x, y)` restrict a cell to a list of values, shown as a filterable dropdown in `<spreadsheet-app>` and saved by `toJSON()`
 - Pages: "Allowed values…" toolbar button to edit the allowed values of the selected cells (one per line), or remove them
-- `<worksheet-app>` dispatches a bubbling `change` event (`WorksheetChangeEvent`) for every edit of its worksheet, including selecting an allowed value from the dropdown
+- `<spreadsheet-app>` dispatches a bubbling `change` event (`SpreadsheetChangeEvent`) for every edit of its spreadsheet, including selecting an allowed value from the dropdown
 - Allowed values: `edit.setAllowedValues()` sets a value not in the list to the first allowed value
 - Allowed values: cells with allowed values show a down chevron (also while editing), and can only be emptied if `''` is one of the allowed values (shown as "(Empty)" in the dropdown)
 - Pages: "Allow empty value" checkbox in the "Allowed values" dialog
-- The `change` event (`WorksheetChangeEvent`) is cancelable: calling `preventDefault()` reverts the transaction (including undo and redo) and keeps it out of the undo history, as if nothing had happened, also when called on the event re-dispatched by `<worksheet-app>` or the workbook
+- The `change` event (`SpreadsheetChangeEvent`) is cancelable: calling `preventDefault()` reverts the transaction (including undo and redo) and keeps it out of the undo history, as if nothing had happened, also when called on the event re-dispatched by `<spreadsheet-app>` or the workbook
 - Pages: the "Lock" toggle is renamed to "Freeze panes", and frozen cells are protected by calling `preventDefault()` on the `change` event, which also cancels formatting, borders, and undo/redo of frozen cells
+
+### Changed
+
+- Renamed `<worksheet-app>` to `<spreadsheet-app>`, and `Worksheet*` to `Spreadsheet*` (e.g. `Worksheet` to `Spreadsheet`, `WorksheetApp` to `SpreadsheetApp`, `WorksheetChangeEvent` to `SpreadsheetChangeEvent`), including properties such as `SpreadsheetApp.spreadsheet` and `SpreadsheetChangeEvent.spreadsheet`
+
+### Removed
+
+- `SpreadsheetChangeEvent.undo`, call `preventDefault()` to cancel the transaction instead
 
 ### Fixed
 
-- The native `change` event of the internal cell editor no longer leaks out of `<worksheet-app>` (it only fired when more than one character was typed)
+- The native `change` event of the internal cell editor no longer leaks out of `<spreadsheet-app>` (it only fired when more than one character was typed)
 - Entering edit mode (e.g. F2) no longer shifts the cell content down by 1px, or to the vertical center of a merged cell
