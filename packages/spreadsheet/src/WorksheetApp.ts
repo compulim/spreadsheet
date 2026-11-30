@@ -1252,7 +1252,8 @@ class WorksheetApp extends HTMLElement {
     const values = filter
       ? allowedValues.filter(value => formatValue(value).toLowerCase().includes(filter))
       : allowedValues;
-    const current = this.#worksheet.getValue(column, row);
+    // Empty cells match the empty value.
+    const current = this.#worksheet.getValue(column, row) ?? '';
     const exactIndex = filter ? values.findIndex(value => formatValue(value).toLowerCase() === filter) : -1;
 
     this.#dropdownValues = values;

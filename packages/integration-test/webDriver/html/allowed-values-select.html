@@ -40,6 +40,9 @@
       // WHEN: Focus on the B2 cell.
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
 
+      // THEN: B2 should show a down chevron.
+      expect(document.querySelector('.grid__cell-ref--b2').classList.contains('grid__cell--allowed-values')).toBe(true);
+
       // THEN: Should show a dropdown with all allowed values.
       await waitFor(() =>
         expect([...document.querySelectorAll('.grid__dropdown-option')].map(({ textContent }) => textContent)).toEqual([
@@ -80,6 +83,26 @@
       // THEN: B2 should be kept as "Cherry".
       await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 1, row: 2 }));
       expect(element.worksheet.getValue(1, 1)).toBe('Cherry');
+
+      // WHEN: Focus on the B2 cell and press Delete.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+      await stub.EXPERIMENTAL_type('\uE017');
+
+      // THEN: B2 should be kept as "Cherry", as empty is not allowed.
+      await waitFor(() => expect(document.querySelectorAll('.grid__dropdown-option')).toHaveLength(3));
+      expect(element.worksheet.getValue(1, 1)).toBe('Cherry');
+
+      // WHEN: Allow B2 to be empty.
+      element.worksheet.edit(edit => edit.setAllowedValues(1, 1, ['', 'Apple', 'Banana', 'Cherry']));
+
+      // THEN: Should show the empty value in the dropdown.
+      await waitFor(() => expect(document.querySelectorAll('.grid__dropdown-option--empty')).toHaveLength(1));
+
+      // WHEN: Click on the empty value in the dropdown.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__dropdown-option--empty'));
+
+      // THEN: B2 should be empty.
+      await waitFor(() => expect(element.worksheet.getValue(1, 1)).toBeUndefined());
 
       console.log('🆗');
     </script>
