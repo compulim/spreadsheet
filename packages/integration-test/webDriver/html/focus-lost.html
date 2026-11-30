@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "spreadsheet": "../static/js/index.mjs",
+          "valibot": "https://esm.sh/valibot@1.5.0"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <script type="module">
+      import 'spreadsheet';
+    </script>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const element = document.getElementById('spreadsheet');
+
+      // WHEN: Focus on the B2 cell.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+
+      // THEN: Should have focus.
+      await waitFor(() => expect(element.contains(document.activeElement)).toBe(true));
+
+      // THEN: Should show the active cell on B2, with column B and row 2 highlighted.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Lose focus.
+      document.activeElement.blur();
+
+      // THEN: Should not have focus.
+      await waitFor(() => expect(element.contains(document.activeElement)).toBe(false));
+
+      // THEN: Should hide the active cell and should not highlight column B and row 2.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Focus on the B2 cell again.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+
+      // THEN: Should have focus.
+      await waitFor(() => expect(element.contains(document.activeElement)).toBe(true));
+
+      // THEN: Should show the active cell on B2 again, should match the first snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>
