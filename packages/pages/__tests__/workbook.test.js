@@ -355,6 +355,17 @@ describe('Workbook', () => {
     assert.equal(events.length, 1);
   });
 
+  test('calling preventDefault() on the re-dispatched change cancels the transaction', () => {
+    const workbook = new Workbook();
+    const worksheet = workbook.addWorksheet();
+
+    workbook.addEventListener('change', event => event.preventDefault());
+    worksheet.edit(edit => edit.setValue(0, 0, 'hello'));
+
+    assert.equal(worksheet.getValue(0, 0), undefined);
+    assert.equal(worksheet.canUndo, false);
+  });
+
   test('up to 50 worksheets with unique names', () => {
     const workbook = new Workbook();
 

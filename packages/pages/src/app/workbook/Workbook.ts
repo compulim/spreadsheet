@@ -16,7 +16,8 @@ class Workbook extends EventTarget {
   #names: Map<Worksheet, string> = new Map();
 
   #handleChange = (event: Event): void => {
-    this.dispatchEvent(new WorksheetChangeEvent('change', event as WorksheetChangeEvent));
+    // Canceling the re-dispatched event cancels the transaction of the worksheet.
+    this.dispatchEvent(new WorksheetChangeEvent('change', event as WorksheetChangeEvent)) || event.preventDefault();
   };
 
   get worksheets(): Worksheet[] {
