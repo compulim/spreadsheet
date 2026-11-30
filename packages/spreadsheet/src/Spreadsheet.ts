@@ -29,6 +29,8 @@ import { COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
 import changeEventUndo from './private/changeEventUndo.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
+const isReadonlyArray: (value: unknown) => value is readonly unknown[] = Array.isArray;
+
 type CellValue = boolean | number | string;
 type CellBorder = { top: boolean; right: boolean; bottom: boolean; left: boolean };
 type BorderEdges = 'left' | 'right' | 'top' | 'bottom' | 'outside' | 'inside';
@@ -76,11 +78,53 @@ type CellNumberFormat = 'currency' | 'date' | 'datetime' | 'duration' | 'percent
  * Editing functions, only usable inside the `edit()` callback.
  */
 type SpreadsheetEdit = {
-  setValue(x: number, y: number, valueOrUpdater: CellInput | CellUpdater): void;
-  setValues(x: number, y: number, values: CellInput[][]): void;
+  /**
+   * Sets values from a 2D array, starting at the given cell. Empty values clear the cell.
+   *
+   * @param x Column of the top-left cell.
+   * @param y Row of the top-left cell.
+   * @param values Values as `values[y][x]`, all rows must have the same length.
+   */
+  setValues(x: number, y: number, values: readonly (readonly CellInput[])[]): void;
+  /**
+   * Sets every cell of a range with an updater function.
+   *
+   * @param x Column of the top-left cell.
+   * @param y Row of the top-left cell.
+   * @param width Number of columns.
+   * @param height Number of rows.
+   * @param updater Function `(value, x, y) => nextValue`.
+   */
   setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
-  setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
+  /**
+   * Sets formattings from a 2D array, starting at the given cell.
+   *
+   * @param x Column of the top-left cell.
+   * @param y Row of the top-left cell.
+   * @param formattings Formattings as `formattings[y][x]`, all rows must have the same length. `null` removes
+   *   formatting.
+   */
+  setFormattings(x: number, y: number, formattings: readonly (readonly FormattingInput[])[]): void;
+  /**
+   * Sets every cell of a range with an updater function.
+   *
+   * @param x Column of the top-left cell.
+   * @param y Row of the top-left cell.
+   * @param width Number of columns.
+   * @param height Number of rows.
+   * @param updater Function `(formatting, x, y) => nextFormatting`.
+   */
   setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
+  /**
+   * Sets or unsets borders of a range.
+   *
+   * @param x Column of the top-left cell.
+   * @param y Row of the top-left cell.
+   * @param width Number of columns, or `Infinity` to the last column.
+   * @param height Number of rows, or `Infinity` to the last row.
+   * @param edges Edges to set, e.g. `new Set(['top', 'left'])`.
+   * @param value `false` to unset the borders, defaults to `true`.
+   */
   setBorder(
     x: number,
     y: number,
@@ -89,7 +133,16 @@ type SpreadsheetEdit = {
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
-  /** `width` must be `Infinity` when `x` is `undefined`. */
+  /**
+   * Sets or unsets borders of entire rows.
+   *
+   * @param x `undefined` for entire rows.
+   * @param y First row.
+   * @param width Must be `Infinity`.
+   * @param height Number of rows, or `Infinity` to the last row.
+   * @param edges Edges to set, e.g. `new Set(['top', 'left'])`.
+   * @param value `false` to unset the borders, defaults to `true`.
+   */
   setBorder(
     x: undefined,
     y: number,
@@ -98,7 +151,16 @@ type SpreadsheetEdit = {
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
-  /** `height` must be `Infinity` when `y` is `undefined`. */
+  /**
+   * Sets or unsets borders of entire columns.
+   *
+   * @param x First column.
+   * @param y `undefined` for entire columns.
+   * @param width Number of columns, or `Infinity` to the last column.
+   * @param height Must be `Infinity`.
+   * @param edges Edges to set, e.g. `new Set(['top', 'left'])`.
+   * @param value `false` to unset the borders, defaults to `true`.
+   */
   setBorder(
     x: number,
     y: undefined,
@@ -107,7 +169,16 @@ type SpreadsheetEdit = {
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
-  /** `width` and `height` must be `Infinity` when `x` and `y` are `undefined`. */
+  /**
+   * Sets or unsets borders of all cells.
+   *
+   * @param x `undefined` for all columns.
+   * @param y `undefined` for all rows.
+   * @param width Must be `Infinity`.
+   * @param height Must be `Infinity`.
+   * @param edges Edges to set, e.g. `new Set(['top', 'left'])`.
+   * @param value `false` to unset the borders, defaults to `true`.
+   */
   setBorder(
     x: undefined,
     y: undefined,
@@ -116,10 +187,42 @@ type SpreadsheetEdit = {
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
+  /**
+   * Restricts a cell to the given values.
+   *
+   * @param x Column of the cell.
+   * @param y Row of the cell.
+   * @param allowedValues Values the user can select, in order. `null`, `undefined` or an empty array removes the
+   *   restriction.
+   */
   setAllowedValues(x: number, y: number, allowedValues: readonly CellValue[] | null | undefined): void;
+  /**
+   * Merges a range of cells into a single cell.
+   *
+   * @param x Column of the top-left cell.
+   * @param y Row of the top-left cell.
+   * @param width Number of columns.
+   * @param height Number of rows, defaults to `1`.
+   */
   mergeCells(x: number, y: number, width: number, height?: number): void;
+  /**
+   * Unmerges the merged cell containing the given cell.
+   *
+   * @param x Column of the cell.
+   * @param y Row of the cell.
+   */
   unmergeCells(x: number, y: number): void;
+  /**
+   * Loads values from CSV, starting at A1.
+   *
+   * @param text CSV text.
+   */
   loadCSV(text: string): void;
+  /**
+   * Replaces the content with an object returned by `toJSON()`.
+   *
+   * @param json Object returned by `toJSON()`.
+   */
   loadJSON(json: unknown): void;
 };
 
@@ -685,12 +788,18 @@ class Spreadsheet extends EventTarget {
    * Alternatively, sets every cell of a range with an updater function `(value, x, y) => nextValue`, e.g.
    * `setValues(x, y, width, height, () => '')` clears the range.
    */
-  #setValues(x: number, y: number, values: CellInput[][]): void;
+  #setValues(x: number, y: number, values: readonly (readonly CellInput[])[]): void;
   #setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
-  #setValues(x: number, y: number, width: CellInput[][] | number, height?: number, updater?: CellUpdater): void {
+  #setValues(
+    x: number,
+    y: number,
+    width: readonly (readonly CellInput[])[] | number,
+    height?: number,
+    updater?: CellUpdater
+  ): void {
     this.#assertCell(x, y);
 
-    if (Array.isArray(width)) {
+    if (isReadonlyArray(width)) {
       const values = width;
 
       this.#assertGrid(values, 'Values');
@@ -711,7 +820,7 @@ class Spreadsheet extends EventTarget {
   /**
    * Asserts the argument is a 2D array with at least one row and one column, and all rows of the same length.
    */
-  #assertGrid(grid: unknown, name: string): asserts grid is unknown[][] {
+  #assertGrid(grid: unknown, name: string): asserts grid is readonly (readonly unknown[])[] {
     if (!is(gridSchema, grid)) {
       throw new TypeError(`${name} must be a 2D array with all rows of the same length.`);
     }
@@ -952,18 +1061,18 @@ class Spreadsheet extends EventTarget {
    * Alternatively, sets every cell of a range with an updater function `(formatting, x, y) => nextFormatting`, e.g.
    * `setFormattings(x, y, width, height, () => null)` removes formatting of the range.
    */
-  #setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
+  #setFormattings(x: number, y: number, formattings: readonly (readonly FormattingInput[])[]): void;
   #setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
   #setFormattings(
     x: number,
     y: number,
-    width: FormattingInput[][] | number,
+    width: readonly (readonly FormattingInput[])[] | number,
     height?: number,
     updater?: FormattingUpdater
   ): void {
     this.#assertCell(x, y);
 
-    if (Array.isArray(width)) {
+    if (isReadonlyArray(width)) {
       const formattings = width;
 
       this.#assertGrid(formattings, 'Formattings');
@@ -1364,7 +1473,6 @@ class Spreadsheet extends EventTarget {
     let active = true;
 
     const functions: Record<keyof SpreadsheetEdit, Function> = {
-      setValue: this.#setValue,
       setValues: this.#setValues,
       setFormattings: this.#setFormattings,
       setBorder: this.#setBorder,

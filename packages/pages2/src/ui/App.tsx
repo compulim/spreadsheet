@@ -8,8 +8,8 @@ const App = memo(() => {
     const { current: spreadsheetApp } = spreadsheetAppRef;
 
     spreadsheetApp?.spreadsheet.edit(transaction => {
-      transaction.setValue(1, 1, 'Hello, World!');
-      transaction.setValue(1, 2, 'Aloha!');
+      transaction.setValues(1, 1, [['Hello, World!']]);
+      transaction.setValues(1, 2, [['Aloha!']]);
       transaction.setFormattings(1, 1, [[{ bold: true }]]);
       transaction.setFormattings(1, 2, [[{ italic: true, highlight: { background: '#f76666', color: '#000' } }]]);
     });

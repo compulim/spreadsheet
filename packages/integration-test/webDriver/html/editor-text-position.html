@@ -43,8 +43,8 @@
 
       // GIVEN: B2 has content, and D2..E3 is a merged cell with content.
       element.spreadsheet.edit(edit => {
-        edit.setValue(1, 1, 'Hgjy');
-        edit.setValue(3, 1, 'Hgjy');
+        edit.setValues(1, 1, [['Hgjy']]);
+        edit.setValues(3, 1, [['Hgjy']]);
         edit.mergeCells(3, 1, 4, 2);
       });
 

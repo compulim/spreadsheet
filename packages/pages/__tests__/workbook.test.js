@@ -20,7 +20,7 @@ describe('Spreadsheet', () => {
     assert.equal(ROW_COUNT, 10_000);
   });
 
-  test('setValue and getValues', () => {
+  test('setValues and getValues', () => {
     const spreadsheet = new Spreadsheet();
 
     assert.throws(() => spreadsheet.getValues(0, 0, 0, 0), RangeError);
@@ -28,9 +28,9 @@ describe('Spreadsheet', () => {
     assert.throws(() => spreadsheet.getFormattings(0, 0, 0, 1), RangeError);
     assert.throws(() => spreadsheet.getMerges(0, 0, 1, 0), RangeError);
 
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'A1'));
-    spreadsheet.edit(edit => edit.setValue(2, 1, 3));
-    spreadsheet.edit(edit => edit.setValue(1, 3, true));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['A1']]));
+    spreadsheet.edit(edit => edit.setValues(2, 1, [[3]]));
+    spreadsheet.edit(edit => edit.setValues(1, 3, [[true]]));
 
     assert.equal(spreadsheet.getValue(2, 1), 3);
     assert.equal(spreadsheet.getValue(49, 9999), undefined);
@@ -41,8 +41,8 @@ describe('Spreadsheet', () => {
       ['', true, '']
     ]);
 
-    spreadsheet.edit(edit => edit.setValue(1, 3, ''));
-    spreadsheet.edit(edit => edit.setValue(2, 1, null));
+    spreadsheet.edit(edit => edit.setValues(1, 3, [['']]));
+    spreadsheet.edit(edit => edit.setValues(2, 1, [[null]]));
 
     assert.deepEqual(spreadsheet.getValues(0, 0, 2, 2), [
       ['A1', ''],
@@ -72,14 +72,14 @@ describe('Spreadsheet', () => {
   test('strings are trimmed and blank strings clear the cell', () => {
     const spreadsheet = new Spreadsheet();
 
-    spreadsheet.edit(edit => edit.setValue(0, 0, '  hello \n'));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['  hello \n']]));
     assert.equal(spreadsheet.getValue(0, 0), 'hello');
 
     spreadsheet.edit(edit => edit.setValues(0, 0, [['   ', ' x ']]));
     assert.equal(spreadsheet.getValue(0, 0), undefined);
     assert.equal(spreadsheet.getValue(1, 0), 'x');
 
-    spreadsheet.edit(edit => edit.setValue(1, 0, () => ' \t '));
+    spreadsheet.edit(edit => edit.setValues(1, 0, 1, 1, () => ' \t '));
     assert.equal(spreadsheet.getValue(1, 0), undefined);
     assert.equal(spreadsheet.toCSV(), '');
   });
@@ -88,15 +88,15 @@ describe('Spreadsheet', () => {
     const spreadsheet = new Spreadsheet();
     const calls = [];
 
-    spreadsheet.edit(edit => edit.setValue(0, 0, 1));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [[1]]));
     spreadsheet.edit(edit =>
-      edit.setValue(0, 0, (value, x, y) => {
+      edit.setValues(0, 0, 1, 1, (value, x, y) => {
         calls.push([value, x, y]);
 
         return value + 1;
       })
     );
-    spreadsheet.edit(edit => edit.setValue(1, 0, value => (value === undefined ? 'empty' : value)));
+    spreadsheet.edit(edit => edit.setValues(1, 0, 1, 1, value => (value === undefined ? 'empty' : value)));
 
     assert.deepEqual(calls, [[1, 0, 0]]);
     assert.deepEqual(spreadsheet.getValues(0, 0, 2, 1), [[2, 'empty']]);
@@ -152,7 +152,7 @@ describe('Spreadsheet', () => {
     assert.equal(history.undo(), false);
     assert.equal(history.redo(), false);
 
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
     await tick();
     spreadsheet.edit(edit => edit.setValues(0, 0, [['b', 'c']]));
     await tick();
@@ -171,21 +171,21 @@ describe('Spreadsheet', () => {
 
     history.undo();
     assert.equal(history.canRedo, true);
-    spreadsheet.edit(edit => edit.setValue(1, 0, 2));
+    spreadsheet.edit(edit => edit.setValues(1, 0, [[2]]));
     assert.equal(history.canRedo, false);
   });
 
-  test('setValue validates input', () => {
+  test('setValues validates input', () => {
     const spreadsheet = new Spreadsheet();
 
-    assert.throws(() => spreadsheet.edit(edit => edit.setValue(50, 0, 1)), RangeError);
-    assert.throws(() => spreadsheet.edit(edit => edit.setValue(0, 10_000, 1)), RangeError);
-    assert.throws(() => spreadsheet.edit(edit => edit.setValue(-1, 0, 1)), RangeError);
-    assert.throws(() => spreadsheet.edit(edit => edit.setValue(0.5, 0, 1)), RangeError);
-    assert.throws(() => spreadsheet.edit(edit => edit.setValue(0, 0, {})), TypeError);
-    assert.throws(() => spreadsheet.edit(edit => edit.setValue(0, 0, NaN)), TypeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(50, 0, [[1]])), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 10_000, [[1]])), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(-1, 0, [[1]])), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0.5, 0, [[1]])), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, [[{}]])), TypeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, [[NaN]])), TypeError);
 
-    spreadsheet.edit(edit => edit.setValue(49, 9999, 'last'));
+    spreadsheet.edit(edit => edit.setValues(49, 9999, [['last']]));
     assert.equal(spreadsheet.getValue(49, 9999), 'last');
   });
 
@@ -195,9 +195,9 @@ describe('Spreadsheet', () => {
 
     spreadsheet.addEventListener('change', event => events.push(event));
 
-    spreadsheet.edit(edit => edit.setValue(1, 2, 'x'));
-    spreadsheet.edit(edit => edit.setValue(1, 2, 'x')); // No change, no event.
-    spreadsheet.edit(edit => edit.setValue(1, 2, 1));
+    spreadsheet.edit(edit => edit.setValues(1, 2, [['x']]));
+    spreadsheet.edit(edit => edit.setValues(1, 2, [['x']])); // No change, no event.
+    spreadsheet.edit(edit => edit.setValues(1, 2, [[1]]));
 
     assert.equal(events.length, 2);
     assert.ok(events[0] instanceof SpreadsheetChangeEvent);
@@ -220,9 +220,9 @@ describe('Spreadsheet', () => {
     spreadsheet.addEventListener('change', ({ changes }) => events.push(changes.map(({ type, x }) => [type, x])));
 
     spreadsheet.edit(edit => {
-      edit.setValue(0, 0, 'a');
+      edit.setValues(0, 0, [['a']]);
       edit.setFormattings(0, 0, [[{ bold: true }]]);
-      spreadsheet.edit(nested => nested.setValue(1, 0, 'b')); // Joins the outer transaction.
+      spreadsheet.edit(nested => nested.setValues(1, 0, [['b']])); // Joins the outer transaction.
     });
 
     assert.deepEqual(events, [
@@ -237,12 +237,12 @@ describe('Spreadsheet', () => {
   test('edit() returns undo/redo bound to the spreadsheet version', () => {
     const spreadsheet = new Spreadsheet();
     const v1 = spreadsheet.version;
-    const first = spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
+    const first = spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
     const v2 = spreadsheet.version;
 
     assert.notEqual(v1, v2);
 
-    const second = spreadsheet.edit(edit => edit.setValue(0, 0, 'b'));
+    const second = spreadsheet.edit(edit => edit.setValues(0, 0, [['b']]));
     const v3 = spreadsheet.version;
 
     assert.throws(() => first.undo(), /changed/);
@@ -282,13 +282,13 @@ describe('Spreadsheet', () => {
     const spreadsheet = new Spreadsheet();
     let count = 0;
 
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'keep'));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['keep']]));
     spreadsheet.addEventListener('change', () => count++);
 
     assert.throws(
       () =>
         spreadsheet.edit(edit => {
-          edit.setValue(0, 0, 'changed');
+          edit.setValues(0, 0, [['changed']]);
           edit.setFormattings(0, 0, [[{ bold: true }]]);
           edit.setBorder(0, 0, 1, 1, new Set(['outside']));
           edit.mergeCells(0, 0, 2);
@@ -310,7 +310,7 @@ describe('Spreadsheet', () => {
 
     spreadsheet.edit(edit => (leaked = edit));
 
-    assert.throws(() => leaked.setValue(0, 0, 'x'), /only be used inside/);
+    assert.throws(() => leaked.setValues(0, 0, [['x']]), /only be used inside/);
     assert.equal(spreadsheet.getValue(0, 0), undefined);
 
     for (const name of [
@@ -329,9 +329,9 @@ describe('Spreadsheet', () => {
   test('CSV round trip', () => {
     const spreadsheet = new Spreadsheet();
 
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'Name, "quoted"'));
-    spreadsheet.edit(edit => edit.setValue(1, 0, 42));
-    spreadsheet.edit(edit => edit.setValue(2, 1, false));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['Name, "quoted"']]));
+    spreadsheet.edit(edit => edit.setValues(1, 0, [[42]]));
+    spreadsheet.edit(edit => edit.setValues(2, 1, [[false]]));
 
     const csv = spreadsheet.toCSV();
 
@@ -375,14 +375,14 @@ describe('Workbook', () => {
     assert.equal(workbook.getSpreadsheetName(spreadsheet), 'Sheet1');
 
     workbook.addEventListener('change', event => events.push(event));
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'hello'));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['hello']]));
 
     assert.equal(events.length, 1);
     assert.equal(events[0].spreadsheet, spreadsheet);
     assert.equal(events[0].changes[0].value, 'hello');
 
     workbook.removeSpreadsheet(spreadsheet);
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'bye'));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['bye']]));
 
     assert.equal(events.length, 1);
   });
@@ -392,7 +392,7 @@ describe('Workbook', () => {
     const spreadsheet = workbook.addSpreadsheet();
 
     workbook.addEventListener('change', event => event.preventDefault());
-    spreadsheet.edit(edit => edit.setValue(0, 0, 'hello'));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['hello']]));
 
     assert.equal(spreadsheet.getValue(0, 0), undefined);
     assert.equal(spreadsheet.canUndo, false);
@@ -440,9 +440,9 @@ describe('Workbook', () => {
     const second = workbook.addSpreadsheet('第二');
 
     workbook.addSpreadsheet('Empty');
-    first.edit(edit => edit.setValue(0, 0, 'a'));
-    first.edit(edit => edit.setValue(3, 2, 1.25));
-    second.edit(edit => edit.setValue(49, 9999, true));
+    first.edit(edit => edit.setValues(0, 0, [['a']]));
+    first.edit(edit => edit.setValues(3, 2, [[1.25]]));
+    second.edit(edit => edit.setValues(49, 9999, [[true]]));
 
     const zip = await workbook.toZip();
     const loaded = await Workbook.fromZip(zip);
@@ -745,7 +745,7 @@ test('Spreadsheet formatting', () => {
 test('Spreadsheet formatting is not kept on empty cells', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
 
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
   spreadsheet.edit(edit => edit.setFormattings(0, 0, 2, 1, () => ({ bold: true })));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].bold, true);
   assert.strictEqual(spreadsheet.getFormattings(1, 0, 1, 1)[0][0].bold, false);
@@ -755,10 +755,10 @@ test('Spreadsheet formatting is not kept on empty cells', () => {
   spreadsheet.addEventListener('change', ({ changes }) =>
     events.push(...changes.filter(({ type }) => type === 'formatting').map(({ x, y }) => [x, y]))
   );
-  spreadsheet.edit(edit => edit.setValue(0, 0, ''));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['']]));
   assert.deepStrictEqual(events, [[0, 0]]);
 
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'b'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['b']]));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].bold, false);
 });
 
@@ -767,7 +767,7 @@ test('Spreadsheet undo/redo formatting', async () => {
   const spreadsheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
   const history = spreadsheet;
 
-  spreadsheet.edit(edit => edit.setValue(0, 0, 'ABC'));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['ABC']]));
   await nextTask();
   spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ bold: true }]]));
   await nextTask();
@@ -785,7 +785,7 @@ test('Spreadsheet undo/redo formatting', async () => {
   await nextTask();
 
   // Deleting a formatted value, then undo, restores both value and formatting.
-  spreadsheet.edit(edit => edit.setValue(0, 0, ''));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['']]));
   await nextTask();
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].bold, false);
   history.undo();
