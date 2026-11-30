@@ -1874,6 +1874,7 @@ class WorksheetApp extends HTMLElement {
 
     style.width = `${this.#columnOffset(end.column + 1) - this.#columnOffset(column)}px`;
     style.height = `${(end.row - row + 1) * this.#rowHeight}px`;
+    style.setProperty('--grid-editor-extra-height', `${(end.row - row) * this.#rowHeight}px`);
   }
 
   #commitEdit() {

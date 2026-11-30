@@ -20,3 +20,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The native `change` event of the internal cell editor no longer leaks out of `<worksheet-app>` (it only fired when more than one character was typed)
+- Entering edit mode (e.g. F2) no longer shifts the cell content down by 1px, or to the vertical center of a merged cell
