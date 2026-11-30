@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
-import type { Worksheet } from '@compulim/spreadsheet';
+import type { Spreadsheet } from '@compulim/spreadsheet';
 
 type SheetBarTab = {
   name: string;
-  worksheet: Worksheet;
+  worksheet: Spreadsheet;
 };
 
 function SheetBar({
@@ -15,12 +15,12 @@ function SheetBar({
   onRename,
   tabs
 }: {
-  activeWorksheet: Worksheet | undefined;
+  activeWorksheet: Spreadsheet | undefined;
   canAdd: boolean;
-  onActivate: (worksheet: Worksheet) => void;
+  onActivate: (worksheet: Spreadsheet) => void;
   onAdd: () => void;
-  onDelete: (worksheet: Worksheet) => void;
-  onRename: (worksheet: Worksheet) => void;
+  onDelete: (worksheet: Spreadsheet) => void;
+  onRename: (worksheet: Spreadsheet) => void;
   tabs: readonly SheetBarTab[];
 }) {
   const tabListRef = useRef<HTMLDivElement>(null);

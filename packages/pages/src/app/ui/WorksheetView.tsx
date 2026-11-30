@@ -1,4 +1,4 @@
-import { WorksheetSelection } from '@compulim/spreadsheet';
+import { SpreadsheetSelection } from '@compulim/spreadsheet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { download } from '../download.ts';
@@ -20,9 +20,9 @@ import type {
   CellNumberFormat,
   CellValue,
   FormattingUpdater,
-  Worksheet,
-  WorksheetApp,
-  WorksheetChangeEvent
+  Spreadsheet,
+  SpreadsheetApp,
+  SpreadsheetChangeEvent
 } from '@compulim/spreadsheet';
 
 /**
@@ -49,7 +49,7 @@ function isTextField(target: EventTarget | null) {
  * If the selection has no contentful cells, checks the active cell instead.
  */
 function isFormattingAppliedToSelection(
-  worksheet: Worksheet,
+  worksheet: Spreadsheet,
   predicate: (formatting: CellFormatting | undefined) => boolean
 ) {
   const { activeCell, range } = worksheet.selection;
@@ -74,7 +74,7 @@ function isFormattingAppliedToSelection(
 }
 
 /** Whether any selected cell has allowed values. */
-function hasAllowedValuesInSelection(worksheet: Worksheet) {
+function hasAllowedValuesInSelection(worksheet: Spreadsheet) {
   const { left, top, right, bottom } = worksheet.selection.range;
 
   for (let row = top; row <= bottom; row++) {
@@ -89,7 +89,7 @@ function hasAllowedValuesInSelection(worksheet: Worksheet) {
 }
 
 /** Whether every selected cell is in a merged cell. */
-function isSelectionMerged(worksheet: Worksheet) {
+function isSelectionMerged(worksheet: Spreadsheet) {
   const { left, top, right, bottom } = worksheet.selection.range;
   let covered = 0;
 
@@ -111,7 +111,7 @@ type WorksheetViewProps = {
   /** The workbook containing `worksheet`. */
   workbook: Workbook;
   /** The worksheet to show and edit. */
-  worksheet: Worksheet | undefined;
+  worksheet: Spreadsheet | undefined;
 };
 
 /**
@@ -119,11 +119,11 @@ type WorksheetViewProps = {
  * when mounted, and saves it back when unmounted.
  */
 function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet }: WorksheetViewProps) {
-  /** The `<worksheet-app>`, editing a copy of the worksheet. */
-  const elementRef = useRef<WorksheetApp | undefined>(undefined);
+  /** The `<spreadsheet-app>`, editing a copy of the worksheet. */
+  const elementRef = useRef<SpreadsheetApp | undefined>(undefined);
 
   if (!elementRef.current) {
-    elementRef.current = document.createElement('worksheet-app') as WorksheetApp;
+    elementRef.current = document.createElement('spreadsheet-app') as SpreadsheetApp;
     elementRef.current.setAttribute('locked-column-count', String(FROZEN_COLUMN_COUNT));
     elementRef.current.setAttribute('locked-row-count', String(FROZEN_ROW_COUNT));
   }
@@ -163,11 +163,11 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   }, [element]);
 
   useEffect(() => {
-    const worksheet = element.worksheet;
+    const worksheet = element.spreadsheet;
     const handleLockEdit = () => showStatus('Frozen cells cannot be edited.');
     // Protects the frozen cells by canceling any change to them, e.g. formatting, merging, undo and redo.
     const handleChange = (event: Event) => {
-      const { changes, load } = event as WorksheetChangeEvent;
+      const { changes, load } = event as SpreadsheetChangeEvent;
 
       if (
         freezePanesRef.current &&
@@ -202,18 +202,18 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
     const json = getWorksheetJSON(activeWorksheet);
 
-    element.worksheet.edit(edit => edit.loadJSON(json));
+    element.spreadsheet.edit(edit => edit.loadJSON(json));
 
     // Fires "selectionchange", which refreshes the toolbar.
-    element.worksheet.selection = new WorksheetSelection({ column: 0, row: 0 });
+    element.spreadsheet.selection = new SpreadsheetSelection({ column: 0, row: 0 });
     element.focus();
 
-    return () => setWorksheetJSON(activeWorksheet, element.worksheet.toJSON());
+    return () => setWorksheetJSON(activeWorksheet, element.spreadsheet.toJSON());
   }, [activeWorksheet, element, getWorksheetJSON, setWorksheetJSON]);
 
   const saveZip = useCallback(() => {
     // Saves to the provider first, so the ZIP includes the latest changes of this worksheet.
-    activeWorksheet && setWorksheetJSON(activeWorksheet, element.worksheet.toJSON());
+    activeWorksheet && setWorksheetJSON(activeWorksheet, element.spreadsheet.toJSON());
     onSaveZip();
   }, [activeWorksheet, element, onSaveZip, setWorksheetJSON]);
 
@@ -223,7 +223,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const formatSelection = useCallback(
     (updater: FormattingUpdater) => {
-      const worksheet = element.worksheet;
+      const worksheet = element.spreadsheet;
       const { left, top, right, bottom } = worksheet.selection.range;
 
       worksheet.edit(edit => edit.setFormattings(updater, left, top, right - left + 1, bottom - top + 1));
@@ -236,7 +236,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   const toggleAlign = useCallback(
     (align: CellAlign) => {
       // Toggling a pushed alignment goes back to the default (type-based) alignment.
-      const nextAlign = isFormattingAppliedToSelection(element.worksheet, formatting => formatting?.align === align)
+      const nextAlign = isFormattingAppliedToSelection(element.spreadsheet, formatting => formatting?.align === align)
         ? undefined
         : align;
 
@@ -247,7 +247,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const toggleStyle = useCallback(
     (style: CellStyle) => {
-      const value = !isFormattingAppliedToSelection(element.worksheet, formatting => !!formatting?.[style]);
+      const value = !isFormattingAppliedToSelection(element.spreadsheet, formatting => !!formatting?.[style]);
 
       formatSelection(formatting => ({ ...formatting, [style]: value }));
     },
@@ -255,7 +255,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   );
 
   const mergeSelection = useCallback(() => {
-    const worksheet = element.worksheet;
+    const worksheet = element.spreadsheet;
     const { left, top, right, bottom } = worksheet.selection.range;
 
     // Merging or unmerging frozen cells is canceled by the "change" event handler.
@@ -268,7 +268,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
       );
 
       // Keeps all cells of the unmerged cells selected, the selection may be only the merged cell itself.
-      worksheet.selection = new WorksheetSelection({ column: left, row: top }, { left, top, right, bottom });
+      worksheet.selection = new SpreadsheetSelection({ column: left, row: top }, { left, top, right, bottom });
     } else {
       worksheet.edit(edit => edit.mergeCells(left, top, right - left + 1, bottom - top + 1));
     }
@@ -279,7 +279,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const undoOrRedo = useCallback(
     (action: 'undo' | 'redo') => {
-      element.worksheet[action]() && refresh();
+      element.spreadsheet[action]() && refresh();
       element.focus();
     },
     [element, refresh]
@@ -287,7 +287,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const setBorder = useCallback(
     (preset: BorderPreset) => {
-      const worksheet = element.worksheet;
+      const worksheet = element.spreadsheet;
       const { left, top, right, bottom } = worksheet.selection.range;
       const range = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 
@@ -308,13 +308,13 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   const saveCSV = useCallback(() => {
     // Byte order mark so Excel recognizes the file as UTF-8.
     download(
-      new Blob(['\ufeff', element.worksheet.toCSV()], { type: 'text/csv' }),
+      new Blob(['\ufeff', element.spreadsheet.toCSV()], { type: 'text/csv' }),
       `${workbook.getWorksheetName(activeWorksheet!)}.csv`
     );
   }, [activeWorksheet, element, workbook]);
 
   const printSelection = useCallback(async () => {
-    const worksheet = element.worksheet;
+    const worksheet = element.spreadsheet;
     const { left, top, right, bottom } = worksheet.selection.range;
     const rows = worksheet.getValues(left, top, right - left + 1, bottom - top + 1);
 
@@ -360,7 +360,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   }, [activeWorksheet, element, workbook]);
 
   const editAllowedValues = useCallback(() => {
-    const worksheet = element.worksheet;
+    const worksheet = element.spreadsheet;
     const { left, top, right, bottom } = worksheet.selection.range;
     const { column, row } = worksheet.selection.activeCell;
     const topLeft = `${getColumnName(left)}${top + 1}`;
@@ -390,7 +390,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   /** Sets the allowed values of every selected cell, or removes them if `null`. */
   const setAllowedValuesOfSelection = useCallback(
     (values: readonly CellValue[] | null) => {
-      const worksheet = element.worksheet;
+      const worksheet = element.spreadsheet;
       const { left, top, right, bottom } = worksheet.selection.range;
 
       worksheet.edit(edit => {
@@ -497,7 +497,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
     // `revision` is bumped when the worksheet or its selection changes.
     void revision;
 
-    const worksheet = element.worksheet;
+    const worksheet = element.spreadsheet;
     const { left, top, right, bottom } = worksheet.selection.range;
     const { column, row } = worksheet.selection.activeCell;
     const topLeft = `${getColumnName(left)}${top + 1}`;

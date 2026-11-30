@@ -7,12 +7,12 @@ type CellRange = {
 };
 
 /**
- * An immutable selection of a `Worksheet`: the active cell and the selected range containing it.
+ * An immutable selection of a `Spreadsheet`: the active cell and the selected range containing it.
  *
- * Get it from `worksheet.selection`, set `worksheet.selection = new WorksheetSelection(...)` to select. When set, the range is
+ * Get it from `spreadsheet.selection`, set `spreadsheet.selection = new SpreadsheetSelection(...)` to select. When set, the range is
  * expanded to cover merged cells partially in it, and the active cell is moved to the top-left cell of its merged cell.
  */
-class WorksheetSelection {
+class SpreadsheetSelection {
   /**
    * @param range Defaults to the active cell. Must contain the active cell.
    */
@@ -58,4 +58,4 @@ class WorksheetSelection {
   }
 }
 
-export { type CellPosition, type CellRange, WorksheetSelection };
+export { type CellPosition, type CellRange, SpreadsheetSelection };

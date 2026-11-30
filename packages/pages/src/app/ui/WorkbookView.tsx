@@ -7,13 +7,13 @@ import { Workbook } from '../workbook/Workbook.ts';
 import { SheetBar } from './SheetBar.tsx';
 import { useWorkbookContext } from './WorkbookProvider.tsx';
 import { WorksheetView } from './WorksheetView.tsx';
-import type { Worksheet } from '@compulim/spreadsheet';
+import type { Spreadsheet } from '@compulim/spreadsheet';
 
-const worksheetKeys = new WeakMap<Worksheet, number>();
+const worksheetKeys = new WeakMap<Spreadsheet, number>();
 let nextWorksheetKey = 0;
 
 /** Returns a unique key of the worksheet, for remounting `WorksheetView`. */
-function getWorksheetKey(worksheet: Worksheet): number {
+function getWorksheetKey(worksheet: Spreadsheet): number {
   let key = worksheetKeys.get(worksheet);
 
   if (key === undefined) {
@@ -34,7 +34,7 @@ function createWorkbook() {
 /** A workbook, showing its active worksheet with toolbar, and a sheet bar to switch between worksheets. */
 function WorkbookView() {
   const [workbook, setWorkbookState] = useState(createWorkbook);
-  const [activeWorksheet, setActiveWorksheet] = useState<Worksheet | undefined>(() => workbook.worksheets[0]);
+  const [activeWorksheet, setActiveWorksheet] = useState<Spreadsheet | undefined>(() => workbook.worksheets[0]);
   /** Bumped when worksheets of the workbook are added, removed or renamed. */
   const [tabsRevision, setTabsRevision] = useState(0);
 
@@ -128,7 +128,7 @@ function WorkbookView() {
   }, [workbook]);
 
   const handleDeleteSheet = useCallback(
-    (worksheet: Worksheet) => {
+    (worksheet: Spreadsheet) => {
       if (workbook.worksheets.length <= 1 || !confirm(`Delete sheet "${workbook.getWorksheetName(worksheet)}"?`)) {
         return;
       }
@@ -145,7 +145,7 @@ function WorkbookView() {
   );
 
   const handleRenameSheet = useCallback(
-    (worksheet: Worksheet) => {
+    (worksheet: Spreadsheet) => {
       const name = prompt('Rename sheet', workbook.getWorksheetName(worksheet));
 
       if (name === null) {

@@ -1,5 +1,5 @@
 import { createZip, readZip } from '../zip.ts';
-import { WorksheetChangeEvent, Worksheet } from '@compulim/spreadsheet';
+import { SpreadsheetChangeEvent, Spreadsheet } from '@compulim/spreadsheet';
 import { WorksheetEvent } from './WorksheetEvent.ts';
 import { MAX_WORKSHEET_NAME_LENGTH, MAX_WORKSHEETS } from './constants.ts';
 import { sanitizeWorksheetName, validateWorksheetName } from './private/worksheetName.ts';
@@ -7,31 +7,31 @@ import { sanitizeWorksheetName, validateWorksheetName } from './private/workshee
 /**
  * A workbook with up to 50 worksheets, created by the workbook.
  *
- * Re-dispatches `change` (`WorksheetChangeEvent`) from all of its worksheets, and dispatches
+ * Re-dispatches `change` (`SpreadsheetChangeEvent`) from all of its worksheets, and dispatches
  * `worksheetadd`, `worksheetremove` and `worksheetrename` (`WorksheetEvent`).
  */
 class Workbook extends EventTarget {
-  #worksheets: Worksheet[] = [];
+  #worksheets: Spreadsheet[] = [];
 
-  #names: Map<Worksheet, string> = new Map();
+  #names: Map<Spreadsheet, string> = new Map();
 
   #handleChange = (event: Event): void => {
     // Canceling the re-dispatched event cancels the transaction of the worksheet.
-    this.dispatchEvent(new WorksheetChangeEvent('change', event as WorksheetChangeEvent)) || event.preventDefault();
+    this.dispatchEvent(new SpreadsheetChangeEvent('change', event as SpreadsheetChangeEvent)) || event.preventDefault();
   };
 
-  get worksheets(): Worksheet[] {
+  get worksheets(): Spreadsheet[] {
     return [...this.#worksheets];
   }
 
-  indexOf(worksheet: Worksheet): number {
+  indexOf(worksheet: Spreadsheet): number {
     return this.#worksheets.indexOf(worksheet);
   }
 
   /**
    * Finds a worksheet by name (case-insensitive) or by index.
    */
-  getWorksheet(nameOrIndex: string | number): Worksheet | undefined {
+  getWorksheet(nameOrIndex: string | number): Spreadsheet | undefined {
     if (typeof nameOrIndex === 'number') {
       return this.#worksheets[nameOrIndex];
     }
@@ -44,11 +44,11 @@ class Workbook extends EventTarget {
   /**
    * Returns the name of a worksheet in this workbook, or `undefined` if it does not belong to this workbook.
    */
-  getWorksheetName(worksheet: Worksheet): string | undefined {
+  getWorksheetName(worksheet: Spreadsheet): string | undefined {
     return this.#names.get(worksheet);
   }
 
-  #assertName(name: string, except?: Worksheet): void {
+  #assertName(name: string, except?: Spreadsheet): void {
     const error = validateWorksheetName(name);
 
     if (error) {
@@ -65,7 +65,7 @@ class Workbook extends EventTarget {
   /**
    * Renames a worksheet. Dispatches `worksheetrename` if changed.
    */
-  renameWorksheet(worksheet: Worksheet, name: string): void {
+  renameWorksheet(worksheet: Spreadsheet, name: string): void {
     const previousName = this.#names.get(worksheet);
 
     if (previousName === undefined) {
@@ -116,7 +116,7 @@ class Workbook extends EventTarget {
    * @param name Name of the worksheet, default to an unused name.
    * @param index Position of the worksheet, default to the end.
    */
-  addWorksheet(name: string = this.getUniqueWorksheetName(), index: number = this.#worksheets.length): Worksheet {
+  addWorksheet(name: string = this.getUniqueWorksheetName(), index: number = this.#worksheets.length): Spreadsheet {
     if (this.#worksheets.length >= MAX_WORKSHEETS) {
       throw new RangeError(`A workbook cannot have more than ${MAX_WORKSHEETS} sheets.`);
     }
@@ -125,7 +125,7 @@ class Workbook extends EventTarget {
 
     index = Math.max(0, Math.min(index, this.#worksheets.length));
 
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     this.#names.set(worksheet, name);
     this.#worksheets.splice(index, 0, worksheet);
@@ -139,7 +139,7 @@ class Workbook extends EventTarget {
   /**
    * Removes a worksheet.
    */
-  removeWorksheet(worksheetOrIndex: Worksheet | number): Worksheet {
+  removeWorksheet(worksheetOrIndex: Spreadsheet | number): Spreadsheet {
     const index = typeof worksheetOrIndex === 'number' ? worksheetOrIndex : this.#worksheets.indexOf(worksheetOrIndex);
     const worksheet = this.#worksheets[index];
 

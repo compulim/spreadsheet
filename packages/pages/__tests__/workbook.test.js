@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { WorksheetChangeEvent } from '@compulim/spreadsheet';
+import { SpreadsheetChangeEvent } from '@compulim/spreadsheet';
 import { MAX_WORKSHEETS } from '../src/app/workbook/constants.ts';
 const COLUMN_COUNT = 50;
 const ROW_COUNT = 10_000;
 import { getColumnName } from '../src/app/getColumnName.ts';
 import { Workbook } from '../src/app/workbook/Workbook.ts';
-import { Worksheet } from '@compulim/spreadsheet';
+import { Spreadsheet } from '@compulim/spreadsheet';
 import { createZip } from '../src/app/zip.ts';
 
-describe('Worksheet', () => {
+describe('Spreadsheet', () => {
   test('dimensions', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     assert.equal(worksheet.columnCount, COLUMN_COUNT);
     assert.equal(worksheet.rowCount, ROW_COUNT);
@@ -21,7 +21,7 @@ describe('Worksheet', () => {
   });
 
   test('setValue and getValues', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     assert.deepEqual(worksheet.getValues(0, 0, 0, 0), []);
 
@@ -50,7 +50,7 @@ describe('Worksheet', () => {
   });
 
   test('setValues with empty values clears cells', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     worksheet.edit(edit => edit.setValues([[1, 2], [3]]));
     worksheet.edit(edit => edit.setValues([['', null]], 0, 0));
@@ -62,7 +62,7 @@ describe('Worksheet', () => {
   });
 
   test('strings are trimmed and blank strings clear the cell', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     worksheet.edit(edit => edit.setValue(0, 0, '  hello \n'));
     assert.equal(worksheet.getValue(0, 0), 'hello');
@@ -77,7 +77,7 @@ describe('Worksheet', () => {
   });
 
   test('updater functions', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const calls = [];
 
     worksheet.edit(edit => edit.setValue(0, 0, 1));
@@ -105,7 +105,7 @@ describe('Worksheet', () => {
   });
 
   test('column widths', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const events = [];
 
     const version = worksheet.version;
@@ -125,7 +125,7 @@ describe('Worksheet', () => {
 
   test('undo and redo', async () => {
     const tick = () => new Promise(resolve => setTimeout(resolve));
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const history = worksheet;
 
     assert.equal(history.undo(), false);
@@ -155,7 +155,7 @@ describe('Worksheet', () => {
   });
 
   test('setValue validates input', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     assert.throws(() => worksheet.edit(edit => edit.setValue(50, 0, 1)), RangeError);
     assert.throws(() => worksheet.edit(edit => edit.setValue(0, 10_000, 1)), RangeError);
@@ -169,7 +169,7 @@ describe('Worksheet', () => {
   });
 
   test('change event', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const events = [];
 
     worksheet.addEventListener('change', event => events.push(event));
@@ -179,9 +179,9 @@ describe('Worksheet', () => {
     worksheet.edit(edit => edit.setValue(1, 2, 1));
 
     assert.equal(events.length, 2);
-    assert.ok(events[0] instanceof WorksheetChangeEvent);
+    assert.ok(events[0] instanceof SpreadsheetChangeEvent);
     assert.equal(events[0].type, 'change');
-    assert.equal(events[0].worksheet, worksheet);
+    assert.equal(events[0].spreadsheet, worksheet);
     assert.equal(events[0].load, false);
     assert.deepEqual(
       events.map(({ changes }) => changes),
@@ -193,7 +193,7 @@ describe('Worksheet', () => {
   });
 
   test('edit() is a transaction with a single change event', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const events = [];
 
     worksheet.addEventListener('change', ({ changes }) => events.push(changes.map(({ type, x }) => [type, x])));
@@ -214,7 +214,7 @@ describe('Worksheet', () => {
   });
 
   test('edit() returns undo/redo bound to the worksheet version', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const v1 = worksheet.version;
     const first = worksheet.edit(edit => edit.setValue(0, 0, 'a'));
     const v2 = worksheet.version;
@@ -249,7 +249,7 @@ describe('Worksheet', () => {
   });
 
   test('edit() without changes keeps the version', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const version = worksheet.version;
 
     worksheet.edit(() => {});
@@ -258,7 +258,7 @@ describe('Worksheet', () => {
   });
 
   test('edit() rolls back when the callback throws', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     let count = 0;
 
     worksheet.edit(edit => edit.setValue(0, 0, 'keep'));
@@ -284,7 +284,7 @@ describe('Worksheet', () => {
   });
 
   test('editing functions are only available inside edit()', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     let leaked;
 
     worksheet.edit(edit => (leaked = edit));
@@ -306,7 +306,7 @@ describe('Worksheet', () => {
   });
 
   test('CSV round trip', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     worksheet.edit(edit => edit.setValue(0, 0, 'Name, "quoted"'));
     worksheet.edit(edit => edit.setValue(1, 0, 42));
@@ -315,9 +315,9 @@ describe('Worksheet', () => {
     const csv = worksheet.toCSV();
 
     assert.equal(csv, '"Name, ""quoted""",42,\r\n,,FALSE\r\n');
-    assert.deepEqual(Worksheet.fromCSV(csv).getValues(0, 0, 6, 6), worksheet.getValues(0, 0, 6, 6));
+    assert.deepEqual(Spreadsheet.fromCSV(csv).getValues(0, 0, 6, 6), worksheet.getValues(0, 0, 6, 6));
 
-    const loaded = new Worksheet();
+    const loaded = new Spreadsheet();
     const history = loaded;
 
     loaded.edit(edit => edit.loadCSV(csv));
@@ -326,7 +326,7 @@ describe('Worksheet', () => {
 
   test('CSV larger than worksheet is clipped', () => {
     const csv = Array.from({ length: 10_005 }, () => new Array(55).fill(1).join(',')).join('\n');
-    const worksheet = Worksheet.fromCSV(csv);
+    const worksheet = Spreadsheet.fromCSV(csv);
 
     assert.equal(worksheet.getValue(49, 9999), 1);
     assert.equal(worksheet.toCSV().split('\r\n').length - 1, 10_000);
@@ -346,7 +346,7 @@ describe('Workbook', () => {
     worksheet.edit(edit => edit.setValue(0, 0, 'hello'));
 
     assert.equal(events.length, 1);
-    assert.equal(events[0].worksheet, worksheet);
+    assert.equal(events[0].spreadsheet, worksheet);
     assert.equal(events[0].changes[0].value, 'hello');
 
     workbook.removeWorksheet(worksheet);
@@ -451,13 +451,13 @@ test('getColumnName', () => {
   assert.equal(getColumnName(702), 'AAA');
 });
 
-describe('Worksheet borders', () => {
+describe('Spreadsheet borders', () => {
   const range = { x: 1, y: 1, width: 2, height: 2 };
   const none = { top: false, right: false, bottom: false, left: false };
 
   for (const side of /** @type {const} */ (['left', 'right', 'top', 'bottom'])) {
     test(side, () => {
-      const worksheet = new Worksheet();
+      const worksheet = new Spreadsheet();
 
       worksheet.edit(edit => edit.setBorder(range, new Set([side])));
 
@@ -479,7 +479,7 @@ describe('Worksheet borders', () => {
   }
 
   test('outside, inside and unset', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     let count = 0;
 
     worksheet.addEventListener('change', ({ changes }) => (count += changes.length));
@@ -519,7 +519,7 @@ describe('Worksheet borders', () => {
   });
 
   test('a Set of edges is applied in a single call', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     worksheet.edit(edit => edit.setBorder(range, new Set(['top', 'left'])));
     assert.deepEqual(worksheet.getBorder(1, 1), {
@@ -545,7 +545,7 @@ describe('Worksheet borders', () => {
   });
 
   test('whole column and whole row', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
 
     worksheet.edit(edit => edit.setBorder({ x: 2 }, new Set(['left'])));
     worksheet.edit(edit => edit.setBorder({ x: 2 }, new Set(['right'])));
@@ -575,7 +575,7 @@ describe('Worksheet borders', () => {
   });
 
   test('right and bottom are shared with the next cell, and skipped on the last column and row', () => {
-    const worksheet = new Worksheet();
+    const worksheet = new Spreadsheet();
     const lastX = worksheet.columnCount - 1;
     const lastY = worksheet.rowCount - 1;
 
@@ -591,8 +591,8 @@ describe('Worksheet borders', () => {
   });
 });
 
-test('Worksheet formatting', () => {
-  const worksheet = new Worksheet({ columnCount: 3, rowCount: 3 });
+test('Spreadsheet formatting', () => {
+  const worksheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
   const events = [];
 
   worksheet.edit(edit =>
@@ -676,8 +676,8 @@ test('Worksheet formatting', () => {
   assert.throws(() => worksheet.edit(edit => edit.setFormattings([[{ format: 'scientific' }]], 0, 0)), TypeError);
 });
 
-test('Worksheet formatting is not kept on empty cells', () => {
-  const worksheet = new Worksheet({ columnCount: 3, rowCount: 3 });
+test('Spreadsheet formatting is not kept on empty cells', () => {
+  const worksheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
 
   worksheet.edit(edit => edit.setValue(0, 0, 'a'));
   worksheet.edit(edit => edit.setFormattings(() => ({ bold: true }), 0, 0, 2, 1));
@@ -696,9 +696,9 @@ test('Worksheet formatting is not kept on empty cells', () => {
   assert.strictEqual(worksheet.getFormattings(0, 0, 1, 1)[0][0].bold, false);
 });
 
-test('Worksheet undo/redo formatting', async () => {
+test('Spreadsheet undo/redo formatting', async () => {
   const nextTask = () => new Promise(resolve => setTimeout(resolve));
-  const worksheet = new Worksheet({ columnCount: 3, rowCount: 3 });
+  const worksheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
   const history = worksheet;
 
   worksheet.edit(edit => edit.setValue(0, 0, 'ABC'));

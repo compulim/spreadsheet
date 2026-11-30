@@ -1,4 +1,4 @@
-import { type WorksheetApp } from '@compulim/spreadsheet';
+import { type SpreadsheetApp } from '@compulim/spreadsheet';
 import type * as React from 'react';
 
 declare global {
@@ -7,7 +7,7 @@ declare global {
   namespace React {
     namespace JSX {
       interface IntrinsicElements {
-        'worksheet-app': React.DetailedHTMLProps<React.HTMLAttributes<WorksheetApp>, WorksheetApp> & {
+        'spreadsheet-app': React.DetailedHTMLProps<React.HTMLAttributes<SpreadsheetApp>, SpreadsheetApp> & {
           style?: React.CSSProperties;
         };
       }
@@ -15,4 +15,4 @@ declare global {
   }
 }
 
-export { };
+export {};

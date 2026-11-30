@@ -10,7 +10,7 @@
           "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
           "expect": "https://esm.sh/expect?standalone",
           "valibot": "https://esm.sh/valibot@1.5.0",
-          "worksheet": "../static/js/index.mjs"
+          "spreadsheet": "../static/js/index.mjs"
         }
       }
     </script>
@@ -24,9 +24,9 @@
   </head>
   <body>
     <script type="module">
-      import 'worksheet';
+      import 'spreadsheet';
     </script>
-    <worksheet-app id="spreadsheet"></worksheet-app>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
     <script type="module">
       import { getStub } from '@onting/browser';
       import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
@@ -42,7 +42,7 @@
       const editor = document.querySelector('.grid__editor');
 
       // GIVEN: B2 has content, and D2..E3 is a merged cell with content.
-      element.worksheet.edit(edit => {
+      element.spreadsheet.edit(edit => {
         edit.setValue(1, 1, 'Hgjy');
         edit.setValue(3, 1, 'Hgjy');
         edit.mergeCells(3, 1, 4, 2);
@@ -50,7 +50,7 @@
 
       // WHEN: Focus on the B2 cell.
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
-      await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 1, row: 1 }));
+      await waitFor(() => expect(element.spreadsheet.selection.activeCell).toEqual({ column: 1, row: 1 }));
 
       // THEN: Should match snapshot.
       await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
@@ -67,7 +67,7 @@
       await stub.EXPERIMENTAL_type('\uE00C');
       await waitFor(() => expect(editor.hidden).toBe(true));
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--d2'));
-      await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 3, row: 1 }));
+      await waitFor(() => expect(element.spreadsheet.selection.activeCell).toEqual({ column: 3, row: 1 }));
 
       // THEN: Should match snapshot.
       await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();

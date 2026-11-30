@@ -10,7 +10,7 @@
           "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
           "expect": "https://esm.sh/expect?standalone",
           "valibot": "https://esm.sh/valibot@1.5.0",
-          "worksheet": "../static/js/index.mjs"
+          "spreadsheet": "../static/js/index.mjs"
         }
       }
     </script>
@@ -18,9 +18,9 @@
   </head>
   <body>
     <script type="module">
-      import 'worksheet';
+      import 'spreadsheet';
     </script>
-    <worksheet-app id="spreadsheet"></worksheet-app>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
     <script type="module">
       import { getStub } from '@onting/browser';
       import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
@@ -35,8 +35,8 @@
       const element = document.getElementById('spreadsheet');
 
       // GIVEN: Merge cell B2..C3 and D3..E4.
-      element.worksheet.edit(edit => edit.mergeCells(1, 1, 2, 2));
-      element.worksheet.edit(edit => edit.mergeCells(3, 2, 2, 2));
+      element.spreadsheet.edit(edit => edit.mergeCells(1, 1, 2, 2));
+      element.spreadsheet.edit(edit => edit.mergeCells(3, 2, 2, 2));
 
       // WHEN: Focus on the A3 cell.
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--a3'));
@@ -47,7 +47,7 @@
 
       // THEN: Should land on F3.
       await waitFor(() =>
-        expect(element.worksheet.selection).toEqual(
+        expect(element.spreadsheet.selection).toEqual(
           expect.objectContaining({
             activeCell: { column: 5, row: 2 },
             range: { left: 5, top: 2, right: 5, bottom: 2 }

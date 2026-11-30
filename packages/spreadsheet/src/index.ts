@@ -20,13 +20,13 @@ export {
   type CellValueChange,
   type FormattingInput,
   type FormattingUpdater,
-  Worksheet,
-  type WorksheetChange,
-  type WorksheetEdit,
-  type WorksheetJSON,
-  type WorksheetRedo,
-  type WorksheetUndo
-} from './Worksheet.ts';
-export { WorksheetApp } from './WorksheetApp.ts';
-export { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
-export { type CellPosition, type CellRange, WorksheetSelection } from './WorksheetSelection.ts';
+  Spreadsheet,
+  type SpreadsheetChange,
+  type SpreadsheetEdit,
+  type SpreadsheetJSON,
+  type SpreadsheetRedo,
+  type SpreadsheetUndo
+} from './Spreadsheet.ts';
+export { SpreadsheetApp } from './SpreadsheetApp.ts';
+export { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+export { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';

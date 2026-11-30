@@ -1,12 +1,12 @@
 import { createContext, useContext, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { Worksheet, WorksheetJSON } from '@compulim/spreadsheet';
+import type { Spreadsheet, SpreadsheetJSON } from '@compulim/spreadsheet';
 
 type WorkbookContextValue = {
   /** Returns the saved JSON of the worksheet, or the JSON of the worksheet itself if never saved. */
-  getWorksheetJSON: (worksheet: Worksheet) => WorksheetJSON;
+  getWorksheetJSON: (worksheet: Spreadsheet) => SpreadsheetJSON;
   /** Saves the JSON of the worksheet. */
-  setWorksheetJSON: (worksheet: Worksheet, json: WorksheetJSON) => void;
+  setWorksheetJSON: (worksheet: Spreadsheet, json: SpreadsheetJSON) => void;
   /** Writes all saved JSON back to their worksheets. */
   flush: () => void;
 };
@@ -15,7 +15,7 @@ const WorkbookContext = createContext<WorkbookContextValue | undefined>(undefine
 
 /** Keeps the JSON of every worksheet, saved by worksheet views when they are unmounted. */
 function WorkbookProvider({ children }: { readonly children?: ReactNode | undefined }) {
-  const jsonsRef = useRef<Map<Worksheet, WorksheetJSON>>(new Map());
+  const jsonsRef = useRef<Map<Spreadsheet, SpreadsheetJSON>>(new Map());
 
   const value = useMemo<WorkbookContextValue>(
     () => ({
