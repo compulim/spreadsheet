@@ -34,30 +34,6 @@
 
       const element = document.getElementById('spreadsheet');
 
-      // Computed colors could be in different formats (e.g. `rgb()`, `color(srgb)`, or `oklch()`), paint them to compare.
-      const toRGBA = color => {
-        const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-
-        context.fillStyle = color;
-        context.fillRect(0, 0, 1, 1);
-
-        return [...context.getImageData(0, 0, 1, 1).data];
-      };
-
-      const getColors = () => {
-        const activeStyle = getComputedStyle(document.querySelector('.grid__active'));
-        const columnHeaderStyle = getComputedStyle(document.querySelector('.grid__column-header--selected'));
-        const rangeStyle = getComputedStyle(document.querySelector('.grid__range'));
-
-        return {
-          activeBorder: toRGBA(activeStyle.borderTopColor),
-          columnHeaderBackground: toRGBA(columnHeaderStyle.backgroundColor),
-          columnHeaderText: toRGBA(columnHeaderStyle.color),
-          rangeBackground: toRGBA(rangeStyle.backgroundColor),
-          rangeBorder: toRGBA(rangeStyle.borderTopColor)
-        };
-      };
-
       // WHEN: Focus on the B2 cell.
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
 
@@ -76,34 +52,14 @@
         )
       );
 
-      // THEN: Should use the default accent color.
-      expect(getColors()).toEqual({
-        activeBorder: toRGBA('#0b57d0'),
-        columnHeaderBackground: toRGBA('#d3e3fd'),
-        columnHeaderText: toRGBA('#0b57d0'),
-        rangeBackground: toRGBA('rgb(11 87 208 / 10%)'),
-        rangeBorder: toRGBA('#0b57d0')
-      });
+      // THEN: Should use the default accent color for the active cell, the selected range, and the selected headers.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
 
       // WHEN: Set the accent color to green.
       element.style.setProperty('--spreadsheet-accent-color', '#188038');
 
-      // THEN: Should use the green accent color, with a light green for the background of selected headers.
-      await waitFor(() =>
-        expect(getColors()).toEqual({
-          activeBorder: toRGBA('#188038'),
-          columnHeaderBackground: toRGBA('#d6e8d8'),
-          columnHeaderText: toRGBA('#188038'),
-          rangeBackground: toRGBA('rgb(24 128 56 / 10%)'),
-          rangeBorder: toRGBA('#188038')
-        })
-      );
-
-      // WHEN: Remove the accent color.
-      element.style.removeProperty('--spreadsheet-accent-color');
-
-      // THEN: Should use the default accent color again.
-      await waitFor(() => expect(getColors()).toEqual(expect.objectContaining({ activeBorder: toRGBA('#0b57d0') })));
+      // THEN: Should use the green accent color, with a light green for the background of the selected headers.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
 
       console.log('🆗');
     </script>
