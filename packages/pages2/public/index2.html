@@ -22,6 +22,27 @@
     <script type="module">
       const spreadsheetApp = document.getElementById('spreadsheet-app');
 
+      spreadsheetApp?.focus();
+
+      spreadsheetApp?.addEventListener('change', event => {
+        const formattings = [];
+
+        event.changes.forEach(({ type, x, y, value }) => {
+          if (y > 4 && type === 'value') {
+            formattings.push([
+              x,
+              y,
+              [[typeof value === 'number' && value < 0 ? { highlight: { background: '#f79999', color: '#000' } } : {}]]
+            ]);
+          }
+        });
+
+        formattings.length &&
+          event.currentTarget.spreadsheet.edit(transaction => {
+            formattings.forEach(formatting => transaction.setFormattings(...formatting));
+          });
+      });
+
       spreadsheetApp?.spreadsheet?.edit(transaction => {
         transaction.setValues(1, 1, [['Hello, World!']]);
         transaction.setValues(1, 2, [['Aloha!']]);
