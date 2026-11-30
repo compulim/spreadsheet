@@ -6,8 +6,8 @@ import { SpreadsheetHistory } from './SpreadsheetHistory.ts';
 test('mergeCells concatenates values into the first cell and keeps its formatting', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues(1, 1, 3, 1, [['a', 1, true]]));
-  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[{ bold: true }, { italic: true }]], 2, 1));
+  spreadsheet.edit(edit => edit.setValues(1, 1, [['a', 1, true]]));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[{ bold: true }, { italic: true }]]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.deepEqual(spreadsheet.getValues(1, 1, 3, 1), [['a 1 TRUE', '', '']]);
@@ -30,7 +30,7 @@ test('a single value keeps its type', () => {
 test('unmergeCells keeps content in the first cell', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues(0, 0, 2, 1, [['a', 'b']]));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['a', 'b']]));
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2));
   spreadsheet.edit(edit => edit.unmergeCells(1, 0));
 
@@ -90,7 +90,7 @@ test('merge is undoable', async () => {
   const spreadsheet = new Spreadsheet();
   const history = new SpreadsheetHistory(spreadsheet);
 
-  spreadsheet.edit(edit => edit.setValues(0, 0, 2, 1, [['a', 'b']]));
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['a', 'b']]));
   await Promise.resolve();
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2));
   history.undo();
@@ -105,8 +105,8 @@ test('merge is undoable', async () => {
 test('merge uses the formatting of the first non-empty cell', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues(1, 1, 3, 1, [['', 'b', 'c']]));
-  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[null, { italic: true }, { bold: true }]], 3, 1));
+  spreadsheet.edit(edit => edit.setValues(1, 1, [['', 'b', 'c']]));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[null, { italic: true }, { bold: true }]]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.deepEqual(spreadsheet.getValues(1, 1, 3, 1), [['b c', '', '']]);
@@ -135,7 +135,7 @@ test('undo of merge restores inner borders', async () => {
 test('CSV keeps merged content in the first cell', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues(1, 1, 4, 1, [['a', 'b', 'c', 'e']]));
+  spreadsheet.edit(edit => edit.setValues(1, 1, [['a', 'b', 'c', 'e']]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.equal(spreadsheet.toCSV().split(/\r?\n/)[1], ',a b c,,,e');
@@ -174,7 +174,7 @@ test('setBorder is undoable', async () => {
 test('mergeCells merges vertically', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues(1, 1, 1, 3, [['a'], ['b'], ['c']]));
+  spreadsheet.edit(edit => edit.setValues(1, 1, [['a'], ['b'], ['c']]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 1, 3));
 
   assert.deepEqual(spreadsheet.getValues(1, 1, 1, 3), [['a b c'], [''], ['']]);
@@ -187,7 +187,7 @@ test('mergeCells merges a rectangle and removes inner borders', () => {
   const range = { x: 0, y: 0, width: 2, height: 2 };
 
   spreadsheet.edit(edit =>
-    edit.setValues(0, 0, 2, 2, [
+    edit.setValues(0, 0, [
       ['a', 'b'],
       ['c', 'd']
     ])

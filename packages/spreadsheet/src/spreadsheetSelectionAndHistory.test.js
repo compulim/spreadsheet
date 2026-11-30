@@ -86,7 +86,7 @@ test('Spreadsheet#undo() and redo() revert, re-apply and select the changed cell
   assert.equal(spreadsheet.undo(), false);
   assert.equal(spreadsheet.redo(), false);
 
-  spreadsheet.edit(edit => edit.setValues(1, 2, 2, 1, [['a', 'b']]));
+  spreadsheet.edit(edit => edit.setValues(1, 2, [['a', 'b']]));
   await Promise.resolve();
 
   assert.equal(spreadsheet.canUndo, true);

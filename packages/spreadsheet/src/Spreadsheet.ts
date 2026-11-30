@@ -5,6 +5,7 @@ import { type CellPosition, type CellRange, SpreadsheetSelection } from './Sprea
 import {
   array,
   boolean,
+  check,
   finite,
   type InferOutput,
   integer,
@@ -20,7 +21,8 @@ import {
   pipe,
   safeParse,
   string,
-  union
+  union,
+  unknown
 } from 'valibot';
 import { type Highlight, highlightSchema, parseHighlight, stringifyHighlight } from './highlight.ts';
 import { COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
@@ -75,14 +77,10 @@ type CellNumberFormat = 'currency' | 'date' | 'datetime' | 'duration' | 'percent
  */
 type SpreadsheetEdit = {
   setValue(x: number, y: number, valueOrUpdater: CellInput | CellUpdater): void;
-  setValues(x: number, y: number, width: number, height: number, valuesOrUpdater: CellInput[][] | CellUpdater): void;
-  setFormattings(
-    x: number,
-    y: number,
-    formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    width: number,
-    height: number
-  ): void;
+  setValues(x: number, y: number, values: CellInput[][]): void;
+  setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
+  setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
+  setFormattings(x: number, y: number, updater: FormattingUpdater, width: number, height: number): void;
   setBorder(
     x: number | undefined,
     y: number | undefined,
@@ -104,6 +102,10 @@ const integerSchema = pipe(number(), integer());
 const nonNegativeIntegerSchema = pipe(number(), integer(), minValue(0));
 const nonNegativeFiniteSchema = pipe(number(), finite(), minValue(0));
 const positiveIntegerSchema = pipe(number(), integer(), minValue(1));
+const gridSchema = pipe(
+  array(array(unknown())),
+  check(rows => rows.every(row => row.length === rows[0]!.length))
+);
 const cellValueSchema = union([boolean(), pipe(number(), finite()), string()]);
 const cellInputSchema = nullish(cellValueSchema);
 const allowedValuesInputSchema = nullish(array(cellValueSchema));
@@ -233,7 +235,7 @@ function isSameSelection(
  *
  * ```js
  * spreadsheet.edit(edit => {
- *   edit.setValues(0, 0, undefined, undefined, [['a', 'b']]);
+ *   edit.setValues(0, 0, [['a', 'b']]);
  *   edit.setFormattings(0, 0, [[{ bold: true }]]);
  * });
  * ```
@@ -650,41 +652,60 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Sets values of a range from a 2D array (`values[y][x]`). Values outside of the range or the spreadsheet are
-   * ignored, cells of the range missing from the array are left as-is.
+   * Sets values from a 2D array (`values[y][x]`), starting at the given cell. The array must have at least one row and
+   * one column, and all rows must have the same length. Values outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(value, x, y) => nextValue`, e.g.
    * `setValues(x, y, width, height, () => '')` clears the range.
-   *
-   * @param width Width of the range, a positive integer.
-   * @param height Height of the range, a positive integer.
    */
-  #setValues(x: number, y: number, width: number, height: number, valuesOrUpdater: CellInput[][] | CellUpdater): void {
+  #setValues(
+    x: number,
+    y: number,
+    ...args: [values: CellInput[][]] | [width: number, height: number, updater: CellUpdater]
+  ): void {
     this.#assertCell(x, y);
-    this.#assertSize(width, height);
 
+    if (args.length < 3) {
+      const [values] = args as [CellInput[][]];
+
+      this.#assertGrid(values, 'Values');
+      this.#forEachCell(x, y, values[0]!.length, values.length, (cellX, cellY) =>
+        this.#setValue(cellX, cellY, values[cellY - y]![cellX - x])
+      );
+    } else {
+      const [width, height, updater] = args as [number, number, CellUpdater];
+
+      this.#assertSize(width, height);
+
+      if (typeof updater !== 'function') {
+        throw new TypeError('Updater must be a function.');
+      }
+
+      this.#forEachCell(x, y, width, height, (cellX, cellY) => this.#setValue(cellX, cellY, updater));
+    }
+  }
+
+  /**
+   * Asserts the argument is a 2D array with at least one row and one column, and all rows of the same length.
+   */
+  #assertGrid(grid: unknown, name: string): asserts grid is unknown[][] {
+    if (!is(gridSchema, grid)) {
+      throw new TypeError(`${name} must be a 2D array with all rows of the same length.`);
+    }
+
+    this.#assertSize(grid[0]?.length ?? 0, grid.length);
+  }
+
+  /**
+   * Calls `fn` for every cell of a range, ignoring cells outside of the spreadsheet.
+   */
+  #forEachCell(x: number, y: number, width: number, height: number, fn: (x: number, y: number) => void): void {
     const right = Math.min(x + width, this.columnCount);
     const bottom = Math.min(y + height, this.rowCount);
 
-    if (typeof valuesOrUpdater === 'function') {
-      for (let cellY = y; cellY < bottom; cellY++) {
-        for (let cellX = x; cellX < right; cellX++) {
-          this.#setValue(cellX, cellY, valuesOrUpdater);
-        }
-      }
-
-      return;
-    }
-
-    const values = valuesOrUpdater;
-    const rowCount = Math.min(values.length, bottom - y);
-
-    for (let rowOffset = 0; rowOffset < rowCount; rowOffset++) {
-      const rowValues = values[rowOffset] || [];
-      const columnCount = Math.min(rowValues.length, right - x);
-
-      for (let columnOffset = 0; columnOffset < columnCount; columnOffset++) {
-        this.#setValue(x + columnOffset, y + rowOffset, rowValues[columnOffset]);
+    for (let cellY = y; cellY < bottom; cellY++) {
+      for (let cellX = x; cellX < right; cellX++) {
+        fn(cellX, cellY);
       }
     }
   }
@@ -893,48 +914,36 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Sets formattings of a range from a 2D array (`formattings[y][x]`). Formattings outside of the range or the
-   * spreadsheet are ignored, cells of the range missing from the array are left as-is.
+   * Sets formattings from a 2D array (`formattings[y][x]`), starting at the given cell. The array must have at least
+   * one row and one column, and all rows must have the same length. Formattings outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(formatting, x, y) => nextFormatting`, e.g.
    * `setFormattings(x, y, () => null, width, height)` removes formatting of the range.
    *
-   * @param width Width of the range, a positive integer.
-   * @param height Height of the range, a positive integer.
+   * @param width Width of the range, required with an updater function.
+   * @param height Height of the range, required with an updater function.
    */
   #setFormattings(
     x: number,
     y: number,
     formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    width: number,
-    height: number
+    width?: number,
+    height?: number
   ): void {
     this.#assertCell(x, y);
-    this.#assertSize(width, height);
-
-    const right = Math.min(x + width, this.columnCount);
-    const bottom = Math.min(y + height, this.rowCount);
 
     if (typeof formattingsOrUpdater === 'function') {
-      for (let cellY = y; cellY < bottom; cellY++) {
-        for (let cellX = x; cellX < right; cellX++) {
-          this.#setFormatting(cellX, cellY, formattingsOrUpdater);
-        }
-      }
+      this.#assertSize(width!, height!);
+      this.#forEachCell(x, y, width!, height!, (cellX, cellY) =>
+        this.#setFormatting(cellX, cellY, formattingsOrUpdater)
+      );
+    } else {
+      const formattings = formattingsOrUpdater;
 
-      return;
-    }
-
-    const formattings = formattingsOrUpdater;
-    const rowCount = Math.min(formattings.length, bottom - y);
-
-    for (let rowOffset = 0; rowOffset < rowCount; rowOffset++) {
-      const row = formattings[rowOffset] || [];
-      const columnCount = Math.min(row.length, right - x);
-
-      for (let columnOffset = 0; columnOffset < columnCount; columnOffset++) {
-        this.#setFormatting(x + columnOffset, y + rowOffset, row[columnOffset]);
-      }
+      this.#assertGrid(formattings, 'Formattings');
+      this.#forEachCell(x, y, formattings[0]!.length, formattings.length, (cellX, cellY) =>
+        this.#setFormatting(cellX, cellY, formattings[cellY - y]![cellX - x])
+      );
     }
   }
 
@@ -1185,10 +1194,10 @@ class Spreadsheet extends EventTarget {
    * loading is not meant to be undoable.
    */
   #loadCSV(text: string): void {
-    const values = parseCSV(text);
-    const width = values.reduce((width, row) => Math.max(width, row.length), 0);
-
-    values.length && width && this.#setValues(0, 0, width, values.length, values);
+    // CSV rows may have different lengths, set them row by row.
+    parseCSV(text)
+      .slice(0, this.rowCount)
+      .forEach((row, y) => row.length && this.#setValues(0, y, [row]));
     (this.#transaction as { load: boolean }).load = true;
   }
 
