@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Renamed `<worksheet-app>` to `<spreadsheet-app>`, and `Worksheet*` to `Spreadsheet*` (e.g. `Worksheet` to `Spreadsheet`, `WorksheetApp` to `SpreadsheetApp`, `WorksheetChangeEvent` to `SpreadsheetChangeEvent`), including properties such as `SpreadsheetApp.spreadsheet` and `SpreadsheetChangeEvent.spreadsheet`
+- `edit.setFormattings()` takes the position first: `setFormattings(x, y, formattingsOrUpdater, width?, height?)`, instead of `setFormattings(formattingsOrUpdater, x?, y?, width?, height?)`
+- `edit.setValues()` takes the range first: `setValues(x, y, width, height, valuesOrUpdater)`, instead of `setValues(valuesOrUpdater, x?, y?, width?, height?)`; `width` and `height` are ignored with a 2D array and can be `undefined`
+- `edit.setBorder()` takes the range as arguments: `setBorder(x, y, width, height, edges, value?)`, instead of `setBorder({ x?, y?, width?, height? }, edges, value?)`; pass `undefined` to span whole rows or columns
 
 ### Removed
 

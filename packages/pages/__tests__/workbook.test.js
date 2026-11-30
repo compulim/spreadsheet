@@ -52,8 +52,8 @@ describe('Spreadsheet', () => {
   test('setValues with empty values clears cells', () => {
     const spreadsheet = new Spreadsheet();
 
-    spreadsheet.edit(edit => edit.setValues([[1, 2], [3]]));
-    spreadsheet.edit(edit => edit.setValues([['', null]], 0, 0));
+    spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, [[1, 2], [3]]));
+    spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, [['', null]]));
 
     assert.deepEqual(spreadsheet.getValues(0, 0, 2, 2), [
       ['', ''],
@@ -67,7 +67,7 @@ describe('Spreadsheet', () => {
     spreadsheet.edit(edit => edit.setValue(0, 0, '  hello \n'));
     assert.equal(spreadsheet.getValue(0, 0), 'hello');
 
-    spreadsheet.edit(edit => edit.setValues([['   ', ' x ']]));
+    spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, [['   ', ' x ']]));
     assert.equal(spreadsheet.getValue(0, 0), undefined);
     assert.equal(spreadsheet.getValue(1, 0), 'x');
 
@@ -93,15 +93,15 @@ describe('Spreadsheet', () => {
     assert.deepEqual(calls, [[1, 0, 0]]);
     assert.deepEqual(spreadsheet.getValues(0, 0, 2, 1), [[2, 'empty']]);
 
-    spreadsheet.edit(edit => edit.setValues((_, x, y) => x * 10 + y, 1, 1, 2, 2));
+    spreadsheet.edit(edit => edit.setValues(1, 1, 2, 2, (_, x, y) => x * 10 + y));
     assert.deepEqual(spreadsheet.getValues(1, 1, 2, 2), [
       [11, 21],
       [12, 22]
     ]);
 
-    spreadsheet.edit(edit => edit.setValues(() => '', 0, 0, 50, 10_000));
+    spreadsheet.edit(edit => edit.setValues(0, 0, 50, 10_000, () => ''));
     assert.equal(spreadsheet.toCSV(), '');
-    assert.throws(() => spreadsheet.edit(edit => edit.setValues(() => 1, 0, 0)), RangeError);
+    assert.throws(() => spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, () => 1)), RangeError);
   });
 
   test('column widths', () => {
@@ -133,7 +133,7 @@ describe('Spreadsheet', () => {
 
     spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
     await tick();
-    spreadsheet.edit(edit => edit.setValues([['b', 'c']]));
+    spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, [['b', 'c']]));
     await tick();
 
     assert.equal(history.canUndo, true);
@@ -200,7 +200,7 @@ describe('Spreadsheet', () => {
 
     spreadsheet.edit(edit => {
       edit.setValue(0, 0, 'a');
-      edit.setFormattings([[{ bold: true }]], 0, 0);
+      edit.setFormattings(0, 0, [[{ bold: true }]]);
       spreadsheet.edit(nested => nested.setValue(1, 0, 'b')); // Joins the outer transaction.
     });
 
@@ -268,8 +268,8 @@ describe('Spreadsheet', () => {
       () =>
         spreadsheet.edit(edit => {
           edit.setValue(0, 0, 'changed');
-          edit.setFormattings([[{ bold: true }]], 0, 0);
-          edit.setBorder({ x: 0, y: 0 }, new Set(['outside']));
+          edit.setFormattings(0, 0, [[{ bold: true }]]);
+          edit.setBorder(0, 0, undefined, undefined, new Set(['outside']));
           edit.mergeCells(0, 0, 2);
           throw new Error('oops');
         }),
@@ -459,7 +459,7 @@ describe('Spreadsheet borders', () => {
     test(side, () => {
       const spreadsheet = new Spreadsheet();
 
-      spreadsheet.edit(edit => edit.setBorder(range, new Set([side])));
+      spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set([side])));
 
       for (let y = 1; y <= 2; y++) {
         for (let x = 1; x <= 2; x++) {
@@ -483,7 +483,7 @@ describe('Spreadsheet borders', () => {
     let count = 0;
 
     spreadsheet.addEventListener('change', ({ changes }) => (count += changes.length));
-    spreadsheet.edit(edit => edit.setBorder(range, new Set(['outside'])));
+    spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside'])));
 
     assert.deepEqual(spreadsheet.getBorder(1, 1), {
       ...none,
@@ -498,7 +498,7 @@ describe('Spreadsheet borders', () => {
     // One change per stored edge (left/top) changed: 4 on the left/top edges, 4 on the right/bottom neighbors.
     assert.equal(count, 8);
 
-    spreadsheet.edit(edit => edit.setBorder(range, new Set(['inside'])));
+    spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['inside'])));
     assert.deepEqual(spreadsheet.getBorder(1, 2), {
       top: true,
       right: true,
@@ -506,7 +506,7 @@ describe('Spreadsheet borders', () => {
       left: true
     });
 
-    spreadsheet.edit(edit => edit.setBorder(range, new Set(['outside']), false));
+    spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside']), false));
     assert.deepEqual(spreadsheet.getBorder(1, 1), {
       ...none,
       right: true,
@@ -514,14 +514,14 @@ describe('Spreadsheet borders', () => {
     });
     assert.deepEqual(spreadsheet.getBorder(0, 1), none);
 
-    spreadsheet.edit(edit => edit.setBorder(range, new Set(['inside']), false));
+    spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['inside']), false));
     assert.deepEqual(spreadsheet.getBorder(1, 2), none);
   });
 
   test('a Set of edges is applied in a single call', () => {
     const spreadsheet = new Spreadsheet();
 
-    spreadsheet.edit(edit => edit.setBorder(range, new Set(['top', 'left'])));
+    spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['top', 'left'])));
     assert.deepEqual(spreadsheet.getBorder(1, 1), {
       ...none,
       top: true,
@@ -529,7 +529,9 @@ describe('Spreadsheet borders', () => {
     });
     assert.deepEqual(spreadsheet.getBorder(2, 2), none);
 
-    spreadsheet.edit(edit => edit.setBorder(range, new Set(['outside', 'inside'])));
+    spreadsheet.edit(edit =>
+      edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside', 'inside']))
+    );
     assert.deepEqual(spreadsheet.getBorder(1, 1), {
       top: true,
       right: true,
@@ -547,8 +549,8 @@ describe('Spreadsheet borders', () => {
   test('whole column and whole row', () => {
     const spreadsheet = new Spreadsheet();
 
-    spreadsheet.edit(edit => edit.setBorder({ x: 2 }, new Set(['left'])));
-    spreadsheet.edit(edit => edit.setBorder({ x: 2 }, new Set(['right'])));
+    spreadsheet.edit(edit => edit.setBorder(2, undefined, undefined, undefined, new Set(['left'])));
+    spreadsheet.edit(edit => edit.setBorder(2, undefined, undefined, undefined, new Set(['right'])));
     assert.deepEqual(spreadsheet.getBorder(2, 0), {
       ...none,
       left: true,
@@ -560,8 +562,8 @@ describe('Spreadsheet borders', () => {
       right: true
     });
 
-    spreadsheet.edit(edit => edit.setBorder({ y: 4 }, new Set(['top'])));
-    spreadsheet.edit(edit => edit.setBorder({ y: 4 }, new Set(['bottom'])));
+    spreadsheet.edit(edit => edit.setBorder(undefined, 4, undefined, undefined, new Set(['top'])));
+    spreadsheet.edit(edit => edit.setBorder(undefined, 4, undefined, undefined, new Set(['bottom'])));
     assert.deepEqual(spreadsheet.getBorder(0, 4), {
       ...none,
       top: true,
@@ -579,14 +581,14 @@ describe('Spreadsheet borders', () => {
     const lastX = spreadsheet.columnCount - 1;
     const lastY = spreadsheet.rowCount - 1;
 
-    spreadsheet.edit(edit => edit.setBorder({ x: 0, y: 0 }, new Set(['right', 'bottom'])));
+    spreadsheet.edit(edit => edit.setBorder(0, 0, undefined, undefined, new Set(['right', 'bottom'])));
     assert.deepEqual(spreadsheet.getBorder(1, 0), { ...none, left: true });
     assert.deepEqual(spreadsheet.getBorder(0, 1), { ...none, top: true });
 
-    spreadsheet.edit(edit => edit.setBorder({ x: 1, y: 0 }, new Set(['left']), false));
+    spreadsheet.edit(edit => edit.setBorder(1, 0, undefined, undefined, new Set(['left']), false));
     assert.deepEqual(spreadsheet.getBorder(0, 0), { ...none, bottom: true });
 
-    spreadsheet.edit(edit => edit.setBorder({ x: lastX, y: lastY }, new Set(['right', 'bottom'])));
+    spreadsheet.edit(edit => edit.setBorder(lastX, lastY, undefined, undefined, new Set(['right', 'bottom'])));
     assert.deepEqual(spreadsheet.getBorder(lastX, lastY), none);
   });
 });
@@ -596,7 +598,7 @@ test('Spreadsheet formatting', () => {
   const events = [];
 
   spreadsheet.edit(edit =>
-    edit.setValues([
+    edit.setValues(0, 0, undefined, undefined, [
       [1, 2, 3],
       [4, 5, 6],
       [7, 8, 9]
@@ -616,12 +618,12 @@ test('Spreadsheet formatting', () => {
     format: undefined
   });
 
-  spreadsheet.edit(edit => edit.setFormattings([[{ align: 'left' }]], 0, 2));
+  spreadsheet.edit(edit => edit.setFormattings(0, 2, [[{ align: 'left' }]]));
   assert.strictEqual(spreadsheet.getFormattings(0, 2, 1, 1)[0][0].align, 'left');
-  spreadsheet.edit(edit => edit.setFormattings([[null]], 0, 2));
+  spreadsheet.edit(edit => edit.setFormattings(0, 2, [[null]]));
   events.length = 0;
 
-  spreadsheet.edit(edit => edit.setFormattings([[{ bold: true, underline: true, align: 'center' }]], 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[{ bold: true, underline: true, align: 'center' }]]));
   assert.deepStrictEqual(spreadsheet.getFormattings(1, 1, 1, 1)[0][0], {
     bold: true,
     italic: false,
@@ -633,10 +635,10 @@ test('Spreadsheet formatting', () => {
   });
   assert.deepStrictEqual(events, [[1, 1]]);
 
-  spreadsheet.edit(edit => edit.setFormattings(formatting => ({ ...formatting, bold: true }), 1, 1, 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, formatting => ({ ...formatting, bold: true }), 1, 1));
   assert.strictEqual(events.length, 1);
 
-  spreadsheet.edit(edit => edit.setFormattings(formatting => ({ ...formatting, italic: true }), 0, 0, 2, 2));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, formatting => ({ ...formatting, italic: true }), 2, 2));
   assert.deepStrictEqual(
     spreadsheet.getFormattings(0, 0, 2, 2).map(row => row.map(({ italic, align }) => [italic, align])),
     [
@@ -651,36 +653,36 @@ test('Spreadsheet formatting', () => {
     ]
   );
 
-  spreadsheet.edit(edit => edit.setFormattings([[null, { strikethrough: true, align: 'right' }]], 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[null, { strikethrough: true, align: 'right' }]]));
   assert.deepStrictEqual(spreadsheet.getFormattings(1, 1, 1, 1)[0][0].bold, false);
   assert.deepStrictEqual(spreadsheet.getFormattings(2, 1, 1, 1)[0][0].align, 'right');
 
-  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings([[{ align: 'justify' }]], 0, 0)), TypeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ align: 'justify' }]])), TypeError);
 
-  spreadsheet.edit(edit => edit.setFormattings([[{ highlight: { background: '#c6efce', color: '' } }]], 0, 0));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: { background: '#c6efce', color: '' } }]]));
   assert.deepStrictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].highlight, { background: '#c6efce', color: '' });
-  spreadsheet.edit(edit => edit.setFormattings(formatting => ({ ...formatting, highlight: undefined }), 0, 0, 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, formatting => ({ ...formatting, highlight: undefined }), 1, 1));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].highlight, undefined);
-  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings([[{ highlight: 1 }]], 0, 0)), TypeError);
-  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings([[{ highlight: 'green' }]], 0, 0)), TypeError);
-  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings([[{ highlight: '#c6efce/' }]], 0, 0)), TypeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: 1 }]])), TypeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: 'green' }]])), TypeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: '#c6efce/' }]])), TypeError);
   assert.throws(
-    () => spreadsheet.edit(edit => edit.setFormattings([[{ highlight: { background: 'green', color: '' } }]], 0, 0)),
+    () => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ highlight: { background: 'green', color: '' } }]])),
     TypeError
   );
 
-  spreadsheet.edit(edit => edit.setFormattings([[{ format: 'currency' }]], 0, 0));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ format: 'currency' }]]));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].format, 'currency');
-  spreadsheet.edit(edit => edit.setFormattings(formatting => ({ ...formatting, format: undefined }), 0, 0, 1, 1));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, formatting => ({ ...formatting, format: undefined }), 1, 1));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].format, undefined);
-  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings([[{ format: 'scientific' }]], 0, 0)), TypeError);
+  assert.throws(() => spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ format: 'scientific' }]])), TypeError);
 });
 
 test('Spreadsheet formatting is not kept on empty cells', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
 
   spreadsheet.edit(edit => edit.setValue(0, 0, 'a'));
-  spreadsheet.edit(edit => edit.setFormattings(() => ({ bold: true }), 0, 0, 2, 1));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, () => ({ bold: true }), 2, 1));
   assert.strictEqual(spreadsheet.getFormattings(0, 0, 1, 1)[0][0].bold, true);
   assert.strictEqual(spreadsheet.getFormattings(1, 0, 1, 1)[0][0].bold, false);
 
@@ -703,7 +705,7 @@ test('Spreadsheet undo/redo formatting', async () => {
 
   spreadsheet.edit(edit => edit.setValue(0, 0, 'ABC'));
   await nextTask();
-  spreadsheet.edit(edit => edit.setFormattings([[{ bold: true }]], 0, 0));
+  spreadsheet.edit(edit => edit.setFormattings(0, 0, [[{ bold: true }]]));
   await nextTask();
 
   assert.strictEqual(history.undo(), true);

@@ -6,13 +6,13 @@ function createSpreadsheet() {
   const spreadsheet = new Spreadsheet({ columnCount: 10, rowCount: 20 });
 
   spreadsheet.edit(edit => {
-    edit.setValues([
+    edit.setValues(0, 0, undefined, undefined, [
       ['a', 1, true],
       ['b', 2.5, false]
     ]);
-    edit.setFormattings([[{ bold: true, align: 'center', highlight: { background: '#c6efce', color: '' } }]]);
-    edit.setFormattings([[{ format: 'percent' }]], 1, 1);
-    edit.setBorder({ x: 0, y: 0, width: 2, height: 2 }, new Set(['outside']));
+    edit.setFormattings(0, 0, [[{ bold: true, align: 'center', highlight: { background: '#c6efce', color: '' } }]]);
+    edit.setFormattings(1, 1, [[{ format: 'percent' }]]);
+    edit.setBorder(0, 0, 2, 2, new Set(['outside']));
     edit.mergeCells(4, 4, 2, 3);
   });
   spreadsheet.setColumnWidth(2, 123);
@@ -46,8 +46,8 @@ test('loadJSON replaces existing content', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 10, rowCount: 20 });
 
   spreadsheet.edit(edit => {
-    edit.setValues([['x', 'y', 'z']], 0, 10);
-    edit.setBorder({ x: 7, y: 7 }, new Set(['outside']));
+    edit.setValues(0, 10, undefined, undefined, [['x', 'y', 'z']]);
+    edit.setBorder(7, 7, undefined, undefined, new Set(['outside']));
     edit.mergeCells(8, 8, 2);
   });
 

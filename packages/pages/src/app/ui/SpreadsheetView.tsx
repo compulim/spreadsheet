@@ -226,7 +226,7 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
       const spreadsheet = element.spreadsheet;
       const { left, top, right, bottom } = spreadsheet.selection.range;
 
-      spreadsheet.edit(edit => edit.setFormattings(updater, left, top, right - left + 1, bottom - top + 1));
+      spreadsheet.edit(edit => edit.setFormattings(left, top, updater, right - left + 1, bottom - top + 1));
       refresh();
       element.focus();
     },
@@ -289,13 +289,14 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
     (preset: BorderPreset) => {
       const spreadsheet = element.spreadsheet;
       const { left, top, right, bottom } = spreadsheet.selection.range;
-      const range = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+      const width = right - left + 1;
+      const height = bottom - top + 1;
 
       spreadsheet.edit(edit => {
         if (preset === 'all' || preset === 'none') {
-          edit.setBorder(range, new Set(['outside', 'inside']), preset === 'all');
+          edit.setBorder(left, top, width, height, new Set(['outside', 'inside']), preset === 'all');
         } else {
-          edit.setBorder(range, new Set([preset as BorderEdges]));
+          edit.setBorder(left, top, width, height, new Set([preset as BorderEdges]));
         }
       });
 

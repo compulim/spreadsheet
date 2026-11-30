@@ -6,8 +6,8 @@ import { SpreadsheetHistory } from './SpreadsheetHistory.ts';
 test('mergeCells concatenates values into the first cell and keeps its formatting', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues([['a', 1, true]], 1, 1));
-  spreadsheet.edit(edit => edit.setFormattings([[{ bold: true }, { italic: true }]], 1, 1));
+  spreadsheet.edit(edit => edit.setValues(1, 1, undefined, undefined, [['a', 1, true]]));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[{ bold: true }, { italic: true }]]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.deepEqual(spreadsheet.getValues(1, 1, 3, 1), [['a 1 TRUE', '', '']]);
@@ -30,7 +30,7 @@ test('a single value keeps its type', () => {
 test('unmergeCells keeps content in the first cell', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues([['a', 'b']]));
+  spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, [['a', 'b']]));
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2));
   spreadsheet.edit(edit => edit.unmergeCells(1, 0));
 
@@ -42,7 +42,7 @@ test('merging removes inner borders and keeps outer borders', () => {
   const spreadsheet = new Spreadsheet();
   const range = { x: 1, y: 1, width: 3, height: 1 };
 
-  spreadsheet.edit(edit => edit.setBorder(range, new Set(['outside', 'inside'])));
+  spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside', 'inside'])));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.deepEqual(spreadsheet.getBorder(1, 1), {
@@ -58,7 +58,7 @@ test('merging removes inner borders and keeps outer borders', () => {
     left: false
   });
 
-  spreadsheet.edit(edit => edit.setBorder(range, new Set(['inside'])));
+  spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['inside'])));
   assert.equal(spreadsheet.getBorder(2, 1).left, false);
 });
 
@@ -90,7 +90,7 @@ test('merge is undoable', async () => {
   const spreadsheet = new Spreadsheet();
   const history = new SpreadsheetHistory(spreadsheet);
 
-  spreadsheet.edit(edit => edit.setValues([['a', 'b']]));
+  spreadsheet.edit(edit => edit.setValues(0, 0, undefined, undefined, [['a', 'b']]));
   await Promise.resolve();
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2));
   history.undo();
@@ -105,8 +105,8 @@ test('merge is undoable', async () => {
 test('merge uses the formatting of the first non-empty cell', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues([['', 'b', 'c']], 1, 1));
-  spreadsheet.edit(edit => edit.setFormattings([[null, { italic: true }, { bold: true }]], 1, 1));
+  spreadsheet.edit(edit => edit.setValues(1, 1, undefined, undefined, [['', 'b', 'c']]));
+  spreadsheet.edit(edit => edit.setFormattings(1, 1, [[null, { italic: true }, { bold: true }]]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.deepEqual(spreadsheet.getValues(1, 1, 3, 1), [['b c', '', '']]);
@@ -118,7 +118,7 @@ test('undo of merge restores inner borders', async () => {
   const spreadsheet = new Spreadsheet();
   const history = new SpreadsheetHistory(spreadsheet);
 
-  spreadsheet.edit(edit => edit.setBorder({ x: 1, y: 1, width: 3, height: 1 }, new Set(['outside', 'inside'])));
+  spreadsheet.edit(edit => edit.setBorder(1, 1, 3, 1, new Set(['outside', 'inside'])));
   await Promise.resolve();
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
   assert.equal(spreadsheet.getBorder(2, 1).left, false);
@@ -135,7 +135,7 @@ test('undo of merge restores inner borders', async () => {
 test('CSV keeps merged content in the first cell', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues([['a', 'b', 'c', 'e']], 1, 1));
+  spreadsheet.edit(edit => edit.setValues(1, 1, undefined, undefined, [['a', 'b', 'c', 'e']]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
 
   assert.equal(spreadsheet.toCSV().split(/\r?\n/)[1], ',a b c,,,e');
@@ -146,9 +146,9 @@ test('setBorder is undoable', async () => {
   const history = new SpreadsheetHistory(spreadsheet);
   const range = { x: 1, y: 1, width: 2, height: 2 };
 
-  spreadsheet.edit(edit => edit.setBorder(range, new Set(['outside', 'inside'])));
+  spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside', 'inside'])));
   await Promise.resolve();
-  spreadsheet.edit(edit => edit.setBorder(range, new Set(['inside']), false));
+  spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['inside']), false));
   await Promise.resolve();
 
   assert.equal(spreadsheet.getBorder(2, 1).left, false);
@@ -174,7 +174,7 @@ test('setBorder is undoable', async () => {
 test('mergeCells merges vertically', () => {
   const spreadsheet = new Spreadsheet();
 
-  spreadsheet.edit(edit => edit.setValues([['a'], ['b'], ['c']], 1, 1));
+  spreadsheet.edit(edit => edit.setValues(1, 1, undefined, undefined, [['a'], ['b'], ['c']]));
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 1, 3));
 
   assert.deepEqual(spreadsheet.getValues(1, 1, 1, 3), [['a b c'], [''], ['']]);
@@ -187,12 +187,12 @@ test('mergeCells merges a rectangle and removes inner borders', () => {
   const range = { x: 0, y: 0, width: 2, height: 2 };
 
   spreadsheet.edit(edit =>
-    edit.setValues([
+    edit.setValues(0, 0, undefined, undefined, [
       ['a', 'b'],
       ['c', 'd']
     ])
   );
-  spreadsheet.edit(edit => edit.setBorder(range, new Set(['outside', 'inside'])));
+  spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside', 'inside'])));
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2, 2));
 
   assert.deepEqual(spreadsheet.getValues(0, 0, 2, 2), [
@@ -213,7 +213,7 @@ test('mergeCells merges a rectangle and removes inner borders', () => {
     left: false
   });
 
-  spreadsheet.edit(edit => edit.setBorder(range, new Set(['inside'])));
+  spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['inside'])));
   assert.equal(spreadsheet.getBorder(0, 1).top, false);
 });
 

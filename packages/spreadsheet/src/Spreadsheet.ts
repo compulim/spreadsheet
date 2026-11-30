@@ -76,21 +76,24 @@ type CellNumberFormat = 'currency' | 'date' | 'datetime' | 'duration' | 'percent
 type SpreadsheetEdit = {
   setValue(x: number, y: number, valueOrUpdater: CellInput | CellUpdater): void;
   setValues(
-    valuesOrUpdater: CellInput[][] | CellUpdater,
-    x?: number,
-    y?: number,
-    width?: number,
-    height?: number
+    x: number,
+    y: number,
+    width: number | undefined,
+    height: number | undefined,
+    valuesOrUpdater: CellInput[][] | CellUpdater
   ): void;
   setFormattings(
+    x: number,
+    y: number,
     formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    x?: number,
-    y?: number,
     width?: number,
     height?: number
   ): void;
   setBorder(
-    range: { x?: number; y?: number; width?: number; height?: number },
+    x: number | undefined,
+    y: number | undefined,
+    width: number | undefined,
+    height: number | undefined,
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
@@ -236,8 +239,8 @@ function isSameSelection(
  *
  * ```js
  * spreadsheet.edit(edit => {
- *   edit.setValues([['a', 'b']]);
- *   edit.setFormattings([[{ bold: true }]]);
+ *   edit.setValues(0, 0, undefined, undefined, [['a', 'b']]);
+ *   edit.setFormattings(0, 0, [[{ bold: true }]]);
  * });
  * ```
  *
@@ -646,17 +649,17 @@ class Spreadsheet extends EventTarget {
    * Sets values from a 2D array (`values[y][x]`), starting at the given cell. Values outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(value, x, y) => nextValue`, e.g.
-   * `setValues(() => '', x, y, width, height)` clears the range.
+   * `setValues(x, y, width, height, () => '')` clears the range.
    *
-   * @param width Required with an updater function.
-   * @param height Required with an updater function.
+   * @param width Required with an updater function, ignored with a 2D array.
+   * @param height Required with an updater function, ignored with a 2D array.
    */
   #setValues(
-    valuesOrUpdater: CellInput[][] | CellUpdater,
-    x: number = 0,
-    y: number = 0,
-    width?: number,
-    height?: number
+    x: number,
+    y: number,
+    width: number | undefined,
+    height: number | undefined,
+    valuesOrUpdater: CellInput[][] | CellUpdater
   ): void {
     this.#assertCell(x, y);
 
@@ -731,8 +734,9 @@ class Spreadsheet extends EventTarget {
    * - `'outside'`: all four sides of the range.
    * - `'inside'`: between cells inside the range.
    *
-   * Omit `x` (and `width`) to span whole rows, omit `y` (and `height`) to span whole columns. `width` and `height`
-   * default to 1 when `x` or `y` is set. For example, `{ x: 2 }` is column C and `{ y: 4 }` is row 5.
+   * Pass `undefined` as `x` (and `width`) to span whole rows, `undefined` as `y` (and `height`) to span whole columns.
+   * `width` and `height` default to 1 when `x` or `y` is set. For example, `setBorder(2, undefined, undefined,
+   * undefined, edges)` is column C and `setBorder(undefined, 4, undefined, undefined, edges)` is row 5.
    *
    * The right and bottom borders are stored as the left border of the cell on the right and the top border of the
    * cell below, and are ignored on the last column and row.
@@ -744,14 +748,17 @@ class Spreadsheet extends EventTarget {
    * @param value `false` to unset the borders.
    */
   #setBorder(
-    range: { x?: number; y?: number; width?: number; height?: number },
+    x: number | undefined,
+    y: number | undefined,
+    width: number | undefined,
+    height: number | undefined,
     edges: ReadonlySet<BorderEdges>,
     value: boolean = true
   ): void {
-    const left = range.x ?? 0;
-    const top = range.y ?? 0;
-    const right = left + (range.width ?? (range.x === undefined ? this.columnCount : 1)) - 1;
-    const bottom = top + (range.height ?? (range.y === undefined ? this.rowCount : 1)) - 1;
+    const left = x ?? 0;
+    const top = y ?? 0;
+    const right = left + (width ?? (x === undefined ? this.columnCount : 1)) - 1;
+    const bottom = top + (height ?? (y === undefined ? this.rowCount : 1)) - 1;
 
     this.#assertCell(left, top);
     this.#assertCell(right, bottom);
@@ -762,32 +769,36 @@ class Spreadsheet extends EventTarget {
       set.add('left').add('right').add('top').add('bottom');
     }
 
-    for (let y = top; y <= bottom; y++) {
-      for (let x = left; x <= right; x++) {
+    for (let cellY = top; cellY <= bottom; cellY++) {
+      for (let cellX = left; cellX <= right; cellX++) {
         if (set.has('inside')) {
           // Merged cells have no inner borders.
-          x > left && !(value && this.#isInsideMerge(x, y, 'left')) && this.#setStoredEdge(x, y, 'left', value);
-          y > top && !(value && this.#isInsideMerge(x, y, 'top')) && this.#setStoredEdge(x, y, 'top', value);
+          cellX > left &&
+            !(value && this.#isInsideMerge(cellX, cellY, 'left')) &&
+            this.#setStoredEdge(cellX, cellY, 'left', value);
+          cellY > top &&
+            !(value && this.#isInsideMerge(cellX, cellY, 'top')) &&
+            this.#setStoredEdge(cellX, cellY, 'top', value);
         }
 
         set.has('left') &&
-          x === left &&
-          !(value && this.#isInsideMerge(x, y, 'left')) &&
-          this.#setStoredEdge(x, y, 'left', value);
+          cellX === left &&
+          !(value && this.#isInsideMerge(cellX, cellY, 'left')) &&
+          this.#setStoredEdge(cellX, cellY, 'left', value);
         set.has('top') &&
-          y === top &&
-          !(value && this.#isInsideMerge(x, y, 'top')) &&
-          this.#setStoredEdge(x, y, 'top', value);
+          cellY === top &&
+          !(value && this.#isInsideMerge(cellX, cellY, 'top')) &&
+          this.#setStoredEdge(cellX, cellY, 'top', value);
         set.has('right') &&
-          x === right &&
-          x + 1 < this.columnCount &&
-          !(value && this.#isInsideMerge(x + 1, y, 'left')) &&
-          this.#setStoredEdge(x + 1, y, 'left', value);
+          cellX === right &&
+          cellX + 1 < this.columnCount &&
+          !(value && this.#isInsideMerge(cellX + 1, cellY, 'left')) &&
+          this.#setStoredEdge(cellX + 1, cellY, 'left', value);
         set.has('bottom') &&
-          y === bottom &&
-          y + 1 < this.rowCount &&
-          !(value && this.#isInsideMerge(x, y + 1, 'top')) &&
-          this.#setStoredEdge(x, y + 1, 'top', value);
+          cellY === bottom &&
+          cellY + 1 < this.rowCount &&
+          !(value && this.#isInsideMerge(cellX, cellY + 1, 'top')) &&
+          this.#setStoredEdge(cellX, cellY + 1, 'top', value);
       }
     }
   }
@@ -894,15 +905,15 @@ class Spreadsheet extends EventTarget {
    * spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(formatting, x, y) => nextFormatting`, e.g.
-   * `setFormattings(() => null, x, y, width, height)` removes formatting of the range.
+   * `setFormattings(x, y, () => null, width, height)` removes formatting of the range.
    *
    * @param width Required with an updater function.
    * @param height Required with an updater function.
    */
   #setFormattings(
+    x: number,
+    y: number,
     formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    x: number = 0,
-    y: number = 0,
     width?: number,
     height?: number
   ): void {
@@ -1188,7 +1199,7 @@ class Spreadsheet extends EventTarget {
    * loading is not meant to be undoable.
    */
   #loadCSV(text: string): void {
-    this.#setValues(parseCSV(text));
+    this.#setValues(0, 0, undefined, undefined, parseCSV(text));
     (this.#transaction as { load: boolean }).load = true;
   }
 
@@ -1272,7 +1283,7 @@ class Spreadsheet extends EventTarget {
 
     const { width, height } = this.#getUsedSize();
 
-    width && height && this.#setValues(() => '', 0, 0, width, height);
+    width && height && this.#setValues(0, 0, width, height, () => '');
 
     for (const { x, y, value, formatting } of cells) {
       this.#setValue(x, y, value);
