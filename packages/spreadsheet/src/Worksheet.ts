@@ -243,7 +243,9 @@ function isSameSelection(
  * When the transaction ends, a single `change` event (`WorksheetChangeEvent`) is dispatched with all changes, in order.
  * Each change has a `type` (`'value'`, `'formatting'`, `'border'`, `'merge'` or `'allowedValues'`) and carries both the
  * new and previous values, so listeners (e.g. an undo history) know exactly what was modified. If the callback throws,
- * all of its changes are rolled back and no event is dispatched.
+ * all of its changes are rolled back and no event is dispatched. If a listener calls `preventDefault()` on the event,
+ * all of its changes are rolled back, the version is restored and nothing goes to the undo history, as if nothing had
+ * happened. The same applies to the `change` event of an undo or redo.
  *
  * Every transaction with changes gives the worksheet a new `version` (a GUID). `edit()` returns an object to undo
  * the transaction, only callable while the worksheet is still at the version right after it. Undoing restores the
@@ -313,20 +315,27 @@ class Worksheet extends EventTarget {
 
     this.#columnWidths = new Array(columnCount).fill(columnWidth);
 
-    // The history subscribes first, so other `change` listeners see the history after it recorded the change.
     this.#history = new WorksheetHistory(this);
-    this.addEventListener('change', this.#handleChange);
   }
 
-  #handleChange = (event: Event) => {
-    const { changes } = event as WorksheetChangeEvent;
+  /**
+   * Dispatches the `change` event. Unless it was canceled, updates the selection and schedules `historychange`.
+   *
+   * @returns `false` if the event was canceled, the caller must revert the changes.
+   */
+  #dispatchChange(event: WorksheetChangeEvent): boolean {
+    if (!this.dispatchEvent(event)) {
+      return false;
+    }
 
     // Merged cells may have been added or removed, the selection must cover whole merged cells.
-    changes.some(({ type }) => type === 'merge') &&
+    event.changes.some(({ type }) => type === 'merge') &&
       this.#applySelection(this.#selection.activeCell, this.#requestedRange);
 
     this.#scheduleHistoryChange();
-  };
+
+    return true;
+  }
 
   #scheduleHistoryChange() {
     if (!this.#historyChangeScheduled) {
@@ -430,7 +439,7 @@ class Worksheet extends EventTarget {
   /**
    * Reverts the last transaction and selects the changed cells.
    *
-   * Returns `false` if there is nothing to undo.
+   * Returns `false` if there is nothing to undo, or the `change` event was canceled (`preventDefault()`).
    */
   undo(): boolean {
     return this.#undoOrRedo('undo');
@@ -439,7 +448,7 @@ class Worksheet extends EventTarget {
   /**
    * Re-applies the last undone transaction and selects the changed cells.
    *
-   * Returns `false` if there is nothing to redo.
+   * Returns `false` if there is nothing to redo, or the `change` event was canceled (`preventDefault()`).
    */
   redo(): boolean {
     return this.#undoOrRedo('redo');
@@ -1299,6 +1308,9 @@ class Worksheet extends EventTarget {
    * (`WorksheetChangeEvent`) is dispatched with all changes, unless nothing changed.
    *
    * If the callback throws, all of its changes are rolled back, no event is dispatched, and the error is rethrown.
+   * If a listener calls `preventDefault()` on the `change` event, all of its changes are rolled back (except column
+   * widths set by `loadJSON()`), the version is restored, it is not added to the undo history, and the returned `undo()`
+   * does nothing.
    * Calling `edit()` inside a transaction joins it, the returned object cannot undo it separately.
    *
    * The returned `undo()` reverts the changes of the transaction and restores the
@@ -1369,15 +1381,18 @@ class Worksheet extends EventTarget {
 
     const undo = this.#createUndo(changes, previousVersion, version);
 
-    changes.length &&
-      this.dispatchEvent(
-        new WorksheetChangeEvent('change', {
-          changes,
-          load: transaction.load,
-          undo,
-          worksheet: this
-        })
-      );
+    if (
+      changes.length &&
+      !this.#dispatchChange(
+        new WorksheetChangeEvent('change', { changes, load: transaction.load, undo, worksheet: this })
+      )
+    ) {
+      // The `change` event was canceled, as if nothing had happened.
+      this.#apply([...changes].reverse(), true);
+      this.#version = previousVersion;
+
+      return this.#createUndo([], previousVersion, previousVersion);
+    }
 
     return undo;
   }
@@ -1400,7 +1415,7 @@ class Worksheet extends EventTarget {
 
   /**
    * Reverts or re-applies cell changes, then dispatches a `change` event (without `undo`) with the changes in the order
-   * they were applied.
+   * they were applied. If the event is canceled, the changes are reverted and the version is kept at `fromVersion`.
    *
    * @param fromVersion Version the worksheet must be at.
    * @param toVersion Version of the worksheet afterward.
@@ -1414,31 +1429,43 @@ class Worksheet extends EventTarget {
 
     const ordered = isUndo ? [...changes].reverse() : changes;
 
+    this.#apply(ordered, isUndo);
+    this.#version = toVersion;
+
+    if (
+      ordered.length &&
+      !this.#dispatchChange(new WorksheetChangeEvent('change', { changes: ordered, load: false, worksheet: this }))
+    ) {
+      // The `change` event was canceled, as if nothing had happened.
+      this.#apply([...ordered].reverse(), !isUndo);
+      this.#version = fromVersion;
+    }
+  }
+
+  /**
+   * Sets cells to the new (or previous, if `usePrevious`) state of the changes, in order, without recording them.
+   */
+  #apply(changes: CellChange[], usePrevious: boolean): void {
     // Low-level setters record into a scratch transaction, which is discarded.
     this.#transaction = { changes: [], load: false };
 
     try {
-      for (const change of ordered) {
+      for (const change of changes) {
         if (change.type === 'border') {
-          this.#setStoredEdge(change.x, change.y, change.edge, isUndo ? change.previousBorder : change.border);
+          this.#setStoredEdge(change.x, change.y, change.edge, usePrevious ? change.previousBorder : change.border);
         } else if (change.type === 'merge') {
-          this.#setMerge(change.x, change.y, isUndo ? change.previousMerge : change.merge);
+          this.#setMerge(change.x, change.y, usePrevious ? change.previousMerge : change.merge);
         } else if (change.type === 'formatting') {
-          this.#setFormatting(change.x, change.y, isUndo ? change.previousFormatting : change.formatting);
+          this.#setFormatting(change.x, change.y, usePrevious ? change.previousFormatting : change.formatting);
         } else if (change.type === 'allowedValues') {
-          this.#setAllowedValues(change.x, change.y, isUndo ? change.previousAllowedValues : change.allowedValues);
+          this.#setAllowedValues(change.x, change.y, usePrevious ? change.previousAllowedValues : change.allowedValues);
         } else {
-          this.#setValue(change.x, change.y, isUndo ? change.previousValue : change.value);
+          this.#setValue(change.x, change.y, usePrevious ? change.previousValue : change.value);
         }
       }
     } finally {
       this.#transaction = undefined;
     }
-
-    this.#version = toVersion;
-
-    ordered.length &&
-      this.dispatchEvent(new WorksheetChangeEvent('change', { changes: ordered, load: false, worksheet: this }));
   }
 
   /**

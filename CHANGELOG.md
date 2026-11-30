@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allowed values: `edit.setAllowedValues()` sets a value not in the list to the first allowed value
 - Allowed values: cells with allowed values show a down chevron (also while editing), and can only be emptied if `''` is one of the allowed values (shown as "(Empty)" in the dropdown)
 - Pages: "Allow empty value" checkbox in the "Allowed values" dialog
+- The `change` event (`WorksheetChangeEvent`) is cancelable: calling `preventDefault()` reverts the transaction (including undo and redo) and keeps it out of the undo history, as if nothing had happened, also when called on the event re-dispatched by `<worksheet-app>` or the workbook
 
 ### Fixed
 

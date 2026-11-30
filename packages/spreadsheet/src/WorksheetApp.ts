@@ -127,7 +127,8 @@ function escapeHTML(text: string): string {
  *
  * Events:
  * - `change` (`WorksheetChangeEvent`, bubbles): re-dispatched for every transaction of the worksheet, i.e. every edit
- *   by the user (typing, selecting an allowed value, paste, undo...) or by `worksheet.edit()`.
+ *   by the user (typing, selecting an allowed value, paste, undo...) or by `worksheet.edit()`. Calling
+ *   `preventDefault()` cancels the transaction, as if nothing had happened.
  * - `lockedit` (`CustomEvent` with the `{ column, row }` of the locked cell).
  */
 class WorksheetApp extends HTMLElement {
@@ -406,6 +407,15 @@ class WorksheetApp extends HTMLElement {
   #handleChange = (event: Event) => {
     const { changes, load, undo, worksheet } = event as WorksheetChangeEvent;
 
+    if (!this.dispatchEvent(new WorksheetChangeEvent('change', { bubbles: true, changes, load, undo, worksheet }))) {
+      // Canceled, the worksheet reverts the changes. Re-render in case a cell was showing the canceled edit.
+      event.preventDefault();
+      this.#contentDirty = true;
+      this.#scheduleRender();
+
+      return;
+    }
+
     // Undo or redo discards the pending edit.
     !load && !undo && this.#cancelEdit();
 
@@ -429,8 +439,6 @@ class WorksheetApp extends HTMLElement {
 
     this.#updateDropdown();
     this.#scheduleRender();
-
-    this.dispatchEvent(new WorksheetChangeEvent('change', { bubbles: true, changes, load, undo, worksheet }));
   };
 
   /**
