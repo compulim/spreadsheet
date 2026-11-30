@@ -1247,14 +1247,17 @@ class WorksheetApp extends HTMLElement {
     const exactIndex = filter ? values.findIndex(value => formatValue(value).toLowerCase() === filter) : -1;
 
     this.#dropdownValues = values;
-    // Typing highlights the exact match or the first match. Otherwise, the current value is highlighted.
+    // Typing highlights the exact match or the first match. Emptying the editor highlights nothing, so the cell can be
+    // cleared. Otherwise, the current value is highlighted.
     this.#dropdownIndex = filter
       ? exactIndex >= 0
         ? exactIndex
         : values.length
           ? 0
           : -1
-      : values.findIndex(value => Object.is(value, current));
+      : this.#editMode && !this.#editor.value.trim()
+        ? -1
+        : values.findIndex(value => Object.is(value, current));
 
     const end = this.#toMergeEnd({ column, row });
     const style = dropdown.style;
