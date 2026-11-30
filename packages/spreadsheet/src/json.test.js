@@ -6,12 +6,18 @@ function createSpreadsheet() {
   const spreadsheet = new Spreadsheet({ columnCount: 10, rowCount: 20 });
 
   spreadsheet.edit(edit => {
-    edit.setValues(0, 0, undefined, undefined, [
+    edit.setValues(0, 0, 3, 2, [
       ['a', 1, true],
       ['b', 2.5, false]
     ]);
-    edit.setFormattings(0, 0, [[{ bold: true, align: 'center', highlight: { background: '#c6efce', color: '' } }]]);
-    edit.setFormattings(1, 1, [[{ format: 'percent' }]]);
+    edit.setFormattings(
+      0,
+      0,
+      [[{ bold: true, align: 'center', highlight: { background: '#c6efce', color: '' } }]],
+      1,
+      1
+    );
+    edit.setFormattings(1, 1, [[{ format: 'percent' }]], 1, 1);
     edit.setBorder(0, 0, 2, 2, new Set(['outside']));
     edit.mergeCells(4, 4, 2, 3);
   });
@@ -46,7 +52,7 @@ test('loadJSON replaces existing content', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 10, rowCount: 20 });
 
   spreadsheet.edit(edit => {
-    edit.setValues(0, 10, undefined, undefined, [['x', 'y', 'z']]);
+    edit.setValues(0, 10, 3, 1, [['x', 'y', 'z']]);
     edit.setBorder(7, 7, undefined, undefined, new Set(['outside']));
     edit.mergeCells(8, 8, 2);
   });

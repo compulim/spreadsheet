@@ -23,8 +23,8 @@ test('calling preventDefault() on the change event reverts the transaction', asy
   spreadsheet.addEventListener('change', handleChange);
 
   const undo = spreadsheet.edit(edit => {
-    edit.setValues(1, 1, undefined, undefined, [['a', 'b']]);
-    edit.setFormattings(1, 1, [[{ bold: true }]]);
+    edit.setValues(1, 1, 2, 1, [['a', 'b']]);
+    edit.setFormattings(1, 1, [[{ bold: true }]], 1, 1);
     edit.setBorder(1, 1, 2, 1, new Set(['top']), true);
     edit.mergeCells(2, 2, 2, 2);
     edit.setAllowedValues(3, 3, ['x']);
