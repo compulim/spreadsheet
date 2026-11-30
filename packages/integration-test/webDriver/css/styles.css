@@ -117,6 +117,10 @@ spreadsheet-app[hidden] {
 }
 
 .grid {
+  /* The accent color can be configured by setting `--spreadsheet-accent-color` on `<spreadsheet-app>` or its ancestors. */
+  --grid-accent-color: var(--spreadsheet-accent-color, #0b57d0);
+  /* With the default accent color, the light accent color is #d3e3fd. */
+  --grid-accent-light-color: oklch(from var(--grid-accent-color) 0.912 calc(c * 0.2) h);
   --grid-line-shadow: inset -1px -1px 0 0 #e2e2e2;
 
   contain: strict;
@@ -168,8 +172,8 @@ spreadsheet-app[hidden] {
 
 .grid__column-header--selected,
 .grid__row-header--selected {
-  background: #d3e3fd;
-  color: #0b57d0;
+  background: var(--grid-accent-light-color);
+  color: var(--grid-accent-color);
   font-weight: 600;
 }
 
@@ -366,15 +370,15 @@ spreadsheet-app[hidden] {
 }
 
 .grid__range {
-  background: rgb(11 87 208 / 10%);
-  border: 1px solid #0b57d0;
+  background: rgb(from var(--grid-accent-color) r g b / 10%);
+  border: 1px solid var(--grid-accent-color);
   pointer-events: none;
   position: absolute;
   z-index: 1;
 }
 
 .grid__active {
-  border: 2px solid #0b57d0;
+  border: 2px solid var(--grid-accent-color);
   height: var(--row-height);
   pointer-events: none;
   position: absolute;
@@ -387,7 +391,7 @@ spreadsheet-app[hidden] {
 }
 
 .grid__editor {
-  border: 2px solid #0b57d0;
+  border: 2px solid var(--grid-accent-color);
   box-sizing: border-box;
   font: inherit;
   height: var(--row-height);
@@ -457,7 +461,7 @@ spreadsheet-app[hidden] {
 
 .grid__dropdown-option--highlighted,
 .grid__dropdown-option--highlighted:hover {
-  background: #d3e3fd;
+  background: var(--grid-accent-light-color);
 }
 
 /* #endregion */
