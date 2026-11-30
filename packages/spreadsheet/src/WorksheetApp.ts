@@ -4,7 +4,7 @@ import { formatDisplayValue } from './numberFormats.ts';
 import { getColumnName } from './getColumnName.ts';
 import type { CellFormatting, CellValue } from './Worksheet.ts';
 import { Worksheet } from './Worksheet.ts';
-import type { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
+import { WorksheetChangeEvent } from './WorksheetChangeEvent.ts';
 import { type CellPosition, type CellRange, WorksheetSelection } from './WorksheetSelection.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
@@ -124,7 +124,10 @@ function escapeHTML(text: string): string {
  * the dropdown, ArrowUp/ArrowDown highlight a value, and clicking a value or pressing Enter or Tab selects it. Values not
  * in the list are rejected, including on paste.
  *
- * Events: `lockedit` (`CustomEvent` with the `{ column, row }` of the locked cell).
+ * Events:
+ * - `change` (`WorksheetChangeEvent`, bubbles): re-dispatched for every transaction of the worksheet, i.e. every edit
+ *   by the user (typing, selecting an allowed value, paste, undo...) or by `worksheet.edit()`.
+ * - `lockedit` (`CustomEvent` with the `{ column, row }` of the locked cell).
  */
 class WorksheetApp extends HTMLElement {
   static observedAttributes = ['locked', 'locked-column-count', 'locked-row-count'];
@@ -366,6 +369,8 @@ class WorksheetApp extends HTMLElement {
 
     editor.addEventListener('keydown', event => this.#handleEditorKeyDown(event));
     editor.addEventListener('blur', () => this.#editMode && this.#commitEdit());
+    // The native "change" event of the editor is not a change of the worksheet, "change" is dispatched on every edit.
+    editor.addEventListener('change', event => event.stopPropagation());
     editor.addEventListener('input', () => {
       this.#dropdownFilter = editor.value.trim();
       this.#updateDropdown();
@@ -398,7 +403,7 @@ class WorksheetApp extends HTMLElement {
    * Re-renders what a transaction changed.
    */
   #handleChange = (event: Event) => {
-    const { changes, load, undo } = event as WorksheetChangeEvent;
+    const { changes, load, undo, worksheet } = event as WorksheetChangeEvent;
 
     // Undo or redo discards the pending edit.
     !load && !undo && this.#cancelEdit();
@@ -423,6 +428,8 @@ class WorksheetApp extends HTMLElement {
 
     this.#updateDropdown();
     this.#scheduleRender();
+
+    this.dispatchEvent(new WorksheetChangeEvent('change', { bubbles: true, changes, load, undo, worksheet }));
   };
 
   /**
