@@ -81,7 +81,7 @@ body {
   font-weight: bold;
 }
 
-.toolbar__lock {
+.toolbar__freeze-panes {
   align-items: center;
   display: flex;
   gap: var(--base-size-8);
