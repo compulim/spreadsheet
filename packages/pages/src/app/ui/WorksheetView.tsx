@@ -133,7 +133,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   const [status, setStatus] = useState('');
   /** Props of the allowed values dialog, `undefined` if the dialog is closed. */
   const [allowedValuesDialog, setAllowedValuesDialog] = useState<
-    { canRemove: boolean; initialText: string; target: string } | undefined
+    { canRemove: boolean; initialAllowEmpty: boolean; initialText: string; target: string } | undefined
   >();
   /** Bumped when the worksheet of `element`, or its selection, changes. */
   const [revision, setRevision] = useState(0);
@@ -361,9 +361,15 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
       return;
     }
 
+    const allowedValues = worksheet.getAllowedValues(column, row) ?? [];
+
     setAllowedValuesDialog({
       canRemove: hasAllowedValuesInSelection(worksheet),
-      initialText: (worksheet.getAllowedValues(column, row) ?? []).map(formatValue).join('\n'),
+      initialAllowEmpty: allowedValues.includes(''),
+      initialText: allowedValues
+        .filter(value => value !== '')
+        .map(formatValue)
+        .join('\n'),
       target: left === right && top === bottom ? topLeft : `${topLeft}:${getColumnName(right)}${bottom + 1}`
     });
   }, [element, showStatus]);
@@ -397,15 +403,15 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   const handleAllowedValuesRemove = useCallback(() => setAllowedValuesOfSelection(null), [setAllowedValuesOfSelection]);
 
   const handleAllowedValuesSave = useCallback(
-    (text: string) => {
+    (text: string, allowEmpty: boolean) => {
       const values = text
         .split(/\r?\n/u)
         .map(line => line.trim())
         .filter(Boolean)
         .map(inferValue);
 
-      // Saving no values removes the allowed values, so the cells can be edited freely again.
-      setAllowedValuesOfSelection(values.length ? values : null);
+      // Saving no values removes the allowed values, so the cells can be edited freely again. The empty value goes first.
+      setAllowedValuesOfSelection(values.length ? [...(allowEmpty ? [''] : []), ...values] : null);
     },
     [setAllowedValuesOfSelection]
   );

@@ -8,20 +8,20 @@ test('getAllowedValues returns undefined for a free-edit cell', () => {
   assert.equal(worksheet.getAllowedValues(0, 0), undefined);
 });
 
-test('setAllowedValues trims strings, ignores empty strings and duplicates', () => {
+test('setAllowedValues trims strings, keeps an empty string and ignores duplicates', () => {
   const worksheet = new Worksheet({ columnCount: 5, rowCount: 5 });
   let changes;
 
   worksheet.addEventListener('change', event => (changes = event.changes));
-  worksheet.edit(edit => edit.setAllowedValues(1, 2, [' apple ', 'banana', '', 'apple', 1, true]));
+  worksheet.edit(edit => edit.setAllowedValues(1, 2, [' apple ', 'banana', '', 'apple', ' ', 1, true]));
 
-  assert.deepEqual(worksheet.getAllowedValues(1, 2), ['apple', 'banana', 1, true]);
+  assert.deepEqual(worksheet.getAllowedValues(1, 2), ['apple', 'banana', '', 1, true]);
   assert.deepEqual(changes, [
     {
       type: 'allowedValues',
       x: 1,
       y: 2,
-      allowedValues: ['apple', 'banana', 1, true],
+      allowedValues: ['apple', 'banana', '', 1, true],
       previousAllowedValues: undefined
     }
   ]);

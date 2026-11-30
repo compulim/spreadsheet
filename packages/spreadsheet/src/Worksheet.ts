@@ -941,8 +941,8 @@ class Worksheet extends EventTarget {
 
   /**
    * Sets the values the user can select for a cell, in order. Only the value of the cell is restricted, not its
-   * formatting. Strings are trimmed, empty strings and duplicates are ignored. Setting `null`, `undefined` or an empty
-   * array makes the cell free to edit again. The current value of the cell is kept as-is.
+   * formatting. Strings are trimmed and duplicates are ignored. An empty string `''` allows the cell to be empty. Setting
+   * `null`, `undefined` or an empty array makes the cell free to edit again. The current value of the cell is kept as-is.
    *
    * Allowed values are kept when the cell is cleared. Records an `allowedValues` change if changed.
    */
@@ -957,7 +957,7 @@ class Worksheet extends EventTarget {
 
     for (let value of allowedValues || []) {
       typeof value === 'string' && (value = value.trim());
-      value !== '' && !values.some(existing => Object.is(existing, value)) && values.push(value);
+      !values.some(existing => Object.is(existing, value)) && values.push(value);
     }
 
     const key = y * this.columnCount + x;

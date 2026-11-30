@@ -120,9 +120,10 @@ function escapeHTML(text: string): string {
  * - `locked`: lockable rows and columns are read-only and frozen.
  * - `locked-column-count` and `locked-row-count`: number of lockable leading columns and rows, defaults to 0.
  *
- * Cells with allowed values (`edit.setAllowedValues()`) show a dropdown with the values when focused. Typing filters
- * the dropdown, ArrowUp/ArrowDown highlight a value, and clicking a value or pressing Enter or Tab selects it. Values not
- * in the list are rejected, including on paste.
+ * Cells with allowed values (`edit.setAllowedValues()`) show a down chevron and a dropdown with the values when focused.
+ * Typing filters the dropdown, ArrowUp/ArrowDown highlight a value, and clicking a value or pressing Enter or Tab selects
+ * it. Values not in the list are rejected, including on paste and Delete. The cell can only be emptied if `''` is in the
+ * list.
  *
  * Events:
  * - `change` (`WorksheetChangeEvent`, bubbles): re-dispatched for every transaction of the worksheet, i.e. every edit
@@ -1029,6 +1030,7 @@ class WorksheetApp extends HTMLElement {
       }
 
       cell.classList.toggle('grid__cell--negative', negative);
+      cell.classList.toggle('grid__cell--allowed-values', !!worksheet.getAllowedValues(x, y));
 
       const decorations = [formatting?.underline && 'underline', formatting?.strikethrough && 'line-through']
         .filter(Boolean)
@@ -1254,17 +1256,15 @@ class WorksheetApp extends HTMLElement {
     const exactIndex = filter ? values.findIndex(value => formatValue(value).toLowerCase() === filter) : -1;
 
     this.#dropdownValues = values;
-    // Typing highlights the exact match or the first match. Emptying the editor highlights nothing, so the cell can be
-    // cleared. Otherwise, the current value is highlighted.
+    // Typing highlights the exact match or the first match. Emptying the editor highlights the empty value, if allowed.
+    // Otherwise, the current value is highlighted.
     this.#dropdownIndex = filter
       ? exactIndex >= 0
         ? exactIndex
         : values.length
           ? 0
           : -1
-      : this.#editMode && !this.#editor.value.trim()
-        ? -1
-        : values.findIndex(value => Object.is(value, current));
+      : values.findIndex(value => Object.is(value, this.#editMode && !this.#editor.value.trim() ? '' : current));
 
     const end = this.#toMergeEnd({ column, row });
     const style = dropdown.style;
@@ -1281,6 +1281,8 @@ class WorksheetApp extends HTMLElement {
         option.dataset['index'] = String(index);
         option.setAttribute('role', 'option');
         option.textContent = formatValue(value);
+        // The empty value shows a placeholder via CSS, so its text stays empty.
+        value === '' && option.classList.add('grid__dropdown-option--empty');
 
         return option;
       })
@@ -1318,13 +1320,13 @@ class WorksheetApp extends HTMLElement {
   }
 
   /**
-   * Returns `true` if the value can be set to the cell: the cell has no allowed values, the value is one of them, or the
-   * value is empty (clearing the cell).
+   * Returns `true` if the value can be set to the cell: the cell has no allowed values or the value is one of them. The
+   * cell can only be cleared if `''` is one of the allowed values.
    */
   #isAllowed(column: number, row: number, value: CellValue) {
     const allowedValues = this.#worksheet.getAllowedValues(column, row);
 
-    return !allowedValues || value === '' || allowedValues.some(allowed => Object.is(allowed, value));
+    return !allowedValues || allowedValues.some(allowed => Object.is(allowed, value));
   }
 
   /** Sets a value from the dropdown to the active cell, discarding the pending edit. */
@@ -1882,11 +1884,13 @@ class WorksheetApp extends HTMLElement {
     this.#closeEditor();
 
     if (this.#worksheet.getAllowedValues(column, row)) {
-      // Only the highlighted allowed value can be set, or the cell can be cleared. Otherwise, the edit is discarded.
+      // Only the highlighted allowed value can be set, or the cell can be cleared if `''` is allowed. Otherwise, the edit
+      // is discarded.
       const value = dropdownValue ?? (text.trim() ? undefined : '');
 
       this.#isEditable(column, row) &&
         value !== undefined &&
+        this.#isAllowed(column, row, value) &&
         this.#worksheet.edit(edit => edit.setValue(column, row, value));
     } else if (this.#isEditable(column, row)) {
       // Leading apostrophe forces the value to be text, same as Excel.
@@ -1960,7 +1964,7 @@ class WorksheetApp extends HTMLElement {
     event.stopPropagation();
   }
 
-  /** Clears all editable cells in the selection. */
+  /** Clears all editable cells in the selection, except cells with allowed values that do not allow empty. */
   #clearSelection() {
     const worksheet = this.#worksheet;
 
@@ -1971,7 +1975,7 @@ class WorksheetApp extends HTMLElement {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
           if (this.#isEditable(column, row)) {
-            edit.setValue(column, row, '');
+            this.#isAllowed(column, row, '') && edit.setValue(column, row, '');
           } else {
             skipped = true;
           }
