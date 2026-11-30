@@ -1,61 +1,61 @@
 import { createZip, readZip } from '../zip.ts';
 import { SpreadsheetChangeEvent, Spreadsheet } from '@compulim/spreadsheet';
-import { WorksheetEvent } from './WorksheetEvent.ts';
-import { MAX_WORKSHEET_NAME_LENGTH, MAX_WORKSHEETS } from './constants.ts';
-import { sanitizeWorksheetName, validateWorksheetName } from './private/worksheetName.ts';
+import { SpreadsheetEvent } from './SpreadsheetEvent.ts';
+import { MAX_SPREADSHEET_NAME_LENGTH, MAX_SPREADSHEETS } from './constants.ts';
+import { sanitizeSpreadsheetName, validateSpreadsheetName } from './private/spreadsheetName.ts';
 
 /**
- * A workbook with up to 50 worksheets, created by the workbook.
+ * A workbook with up to 50 spreadsheets, created by the workbook.
  *
- * Re-dispatches `change` (`SpreadsheetChangeEvent`) from all of its worksheets, and dispatches
- * `worksheetadd`, `worksheetremove` and `worksheetrename` (`WorksheetEvent`).
+ * Re-dispatches `change` (`SpreadsheetChangeEvent`) from all of its spreadsheets, and dispatches
+ * `spreadsheetadd`, `spreadsheetremove` and `spreadsheetrename` (`SpreadsheetEvent`).
  */
 class Workbook extends EventTarget {
-  #worksheets: Spreadsheet[] = [];
+  #spreadsheets: Spreadsheet[] = [];
 
   #names: Map<Spreadsheet, string> = new Map();
 
   #handleChange = (event: Event): void => {
-    // Canceling the re-dispatched event cancels the transaction of the worksheet.
+    // Canceling the re-dispatched event cancels the transaction of the spreadsheet.
     this.dispatchEvent(new SpreadsheetChangeEvent('change', event as SpreadsheetChangeEvent)) || event.preventDefault();
   };
 
-  get worksheets(): Spreadsheet[] {
-    return [...this.#worksheets];
+  get spreadsheets(): Spreadsheet[] {
+    return [...this.#spreadsheets];
   }
 
-  indexOf(worksheet: Spreadsheet): number {
-    return this.#worksheets.indexOf(worksheet);
+  indexOf(spreadsheet: Spreadsheet): number {
+    return this.#spreadsheets.indexOf(spreadsheet);
   }
 
   /**
-   * Finds a worksheet by name (case-insensitive) or by index.
+   * Finds a spreadsheet by name (case-insensitive) or by index.
    */
-  getWorksheet(nameOrIndex: string | number): Spreadsheet | undefined {
+  getSpreadsheet(nameOrIndex: string | number): Spreadsheet | undefined {
     if (typeof nameOrIndex === 'number') {
-      return this.#worksheets[nameOrIndex];
+      return this.#spreadsheets[nameOrIndex];
     }
 
     const lowerName = nameOrIndex.toLowerCase();
 
-    return this.#worksheets.find(worksheet => this.#names.get(worksheet)?.toLowerCase() === lowerName);
+    return this.#spreadsheets.find(spreadsheet => this.#names.get(spreadsheet)?.toLowerCase() === lowerName);
   }
 
   /**
-   * Returns the name of a worksheet in this workbook, or `undefined` if it does not belong to this workbook.
+   * Returns the name of a spreadsheet in this workbook, or `undefined` if it does not belong to this workbook.
    */
-  getWorksheetName(worksheet: Spreadsheet): string | undefined {
-    return this.#names.get(worksheet);
+  getSpreadsheetName(spreadsheet: Spreadsheet): string | undefined {
+    return this.#names.get(spreadsheet);
   }
 
   #assertName(name: string, except?: Spreadsheet): void {
-    const error = validateWorksheetName(name);
+    const error = validateSpreadsheetName(name);
 
     if (error) {
       throw new TypeError(error);
     }
 
-    const existing = this.getWorksheet(name);
+    const existing = this.getSpreadsheet(name);
 
     if (existing && existing !== except) {
       throw new TypeError(`A sheet named "${name}" already exists.`);
@@ -63,116 +63,120 @@ class Workbook extends EventTarget {
   }
 
   /**
-   * Renames a worksheet. Dispatches `worksheetrename` if changed.
+   * Renames a spreadsheet. Dispatches `spreadsheetrename` if changed.
    */
-  renameWorksheet(worksheet: Spreadsheet, name: string): void {
-    const previousName = this.#names.get(worksheet);
+  renameSpreadsheet(spreadsheet: Spreadsheet, name: string): void {
+    const previousName = this.#names.get(spreadsheet);
 
     if (previousName === undefined) {
-      throw new RangeError('Worksheet not found.');
+      throw new RangeError('Spreadsheet not found.');
     } else if (name === previousName) {
       return;
     }
 
-    this.#assertName(name, worksheet);
-    this.#names.set(worksheet, name);
+    this.#assertName(name, spreadsheet);
+    this.#names.set(spreadsheet, name);
 
     this.dispatchEvent(
-      new WorksheetEvent('worksheetrename', { worksheet, index: this.indexOf(worksheet), previousName })
+      new SpreadsheetEvent('spreadsheetrename', { spreadsheet, index: this.indexOf(spreadsheet), previousName })
     );
   }
 
   /**
    * Returns an unused name, based on `base`.
    */
-  getUniqueWorksheetName(base?: string): string {
+  getUniqueSpreadsheetName(base?: string): string {
     if (base === undefined) {
-      for (let index = this.#worksheets.length + 1; ; index++) {
-        if (!this.getWorksheet(`Sheet${index}`)) {
+      for (let index = this.#spreadsheets.length + 1; ; index++) {
+        if (!this.getSpreadsheet(`Sheet${index}`)) {
           return `Sheet${index}`;
         }
       }
     }
 
-    const name = sanitizeWorksheetName(base);
+    const name = sanitizeSpreadsheetName(base);
 
-    if (!this.getWorksheet(name)) {
+    if (!this.getSpreadsheet(name)) {
       return name;
     }
 
     for (let index = 2; ; index++) {
       const suffix = ` (${index})`;
-      const candidate = name.slice(0, MAX_WORKSHEET_NAME_LENGTH - suffix.length) + suffix;
+      const candidate = name.slice(0, MAX_SPREADSHEET_NAME_LENGTH - suffix.length) + suffix;
 
-      if (!this.getWorksheet(candidate)) {
+      if (!this.getSpreadsheet(candidate)) {
         return candidate;
       }
     }
   }
 
   /**
-   * Adds a new worksheet.
+   * Adds a new spreadsheet.
    *
-   * @param name Name of the worksheet, default to an unused name.
-   * @param index Position of the worksheet, default to the end.
+   * @param name Name of the spreadsheet, default to an unused name.
+   * @param index Position of the spreadsheet, default to the end.
    */
-  addWorksheet(name: string = this.getUniqueWorksheetName(), index: number = this.#worksheets.length): Spreadsheet {
-    if (this.#worksheets.length >= MAX_WORKSHEETS) {
-      throw new RangeError(`A workbook cannot have more than ${MAX_WORKSHEETS} sheets.`);
+  addSpreadsheet(
+    name: string = this.getUniqueSpreadsheetName(),
+    index: number = this.#spreadsheets.length
+  ): Spreadsheet {
+    if (this.#spreadsheets.length >= MAX_SPREADSHEETS) {
+      throw new RangeError(`A workbook cannot have more than ${MAX_SPREADSHEETS} sheets.`);
     }
 
     this.#assertName(name);
 
-    index = Math.max(0, Math.min(index, this.#worksheets.length));
+    index = Math.max(0, Math.min(index, this.#spreadsheets.length));
 
-    const worksheet = new Spreadsheet();
+    const spreadsheet = new Spreadsheet();
 
-    this.#names.set(worksheet, name);
-    this.#worksheets.splice(index, 0, worksheet);
-    worksheet.addEventListener('change', this.#handleChange);
+    this.#names.set(spreadsheet, name);
+    this.#spreadsheets.splice(index, 0, spreadsheet);
+    spreadsheet.addEventListener('change', this.#handleChange);
 
-    this.dispatchEvent(new WorksheetEvent('worksheetadd', { worksheet, index }));
+    this.dispatchEvent(new SpreadsheetEvent('spreadsheetadd', { spreadsheet, index }));
 
-    return worksheet;
+    return spreadsheet;
   }
 
   /**
-   * Removes a worksheet.
+   * Removes a spreadsheet.
    */
-  removeWorksheet(worksheetOrIndex: Spreadsheet | number): Spreadsheet {
-    const index = typeof worksheetOrIndex === 'number' ? worksheetOrIndex : this.#worksheets.indexOf(worksheetOrIndex);
-    const worksheet = this.#worksheets[index];
+  removeSpreadsheet(spreadsheetOrIndex: Spreadsheet | number): Spreadsheet {
+    const index =
+      typeof spreadsheetOrIndex === 'number' ? spreadsheetOrIndex : this.#spreadsheets.indexOf(spreadsheetOrIndex);
+    const spreadsheet = this.#spreadsheets[index];
 
-    if (!worksheet) {
-      throw new RangeError('Worksheet not found.');
+    if (!spreadsheet) {
+      throw new RangeError('Spreadsheet not found.');
     }
 
-    this.#worksheets.splice(index, 1);
-    this.#names.delete(worksheet);
-    worksheet.removeEventListener('change', this.#handleChange);
+    this.#spreadsheets.splice(index, 1);
+    this.#names.delete(spreadsheet);
+    spreadsheet.removeEventListener('change', this.#handleChange);
 
-    this.dispatchEvent(new WorksheetEvent('worksheetremove', { worksheet, index }));
+    this.dispatchEvent(new SpreadsheetEvent('spreadsheetremove', { spreadsheet, index }));
 
-    return worksheet;
+    return spreadsheet;
   }
 
   /**
-   * Saves all worksheets as CSV files (named `<sheet name>.csv`) into a ZIP file.
+   * Saves all spreadsheets as CSV files (named `<sheet name>.csv`) into a ZIP file.
    */
   async toZip(): Promise<Uint8Array> {
     const encoder = new TextEncoder();
 
     return createZip(
-      this.#worksheets.map(worksheet => ({
-        name: `${this.#names.get(worksheet)}.csv`,
+      this.#spreadsheets.map(spreadsheet => ({
+        name: `${this.#names.get(spreadsheet)}.csv`,
         // Byte order mark so Excel recognizes the CSV file as UTF-8.
-        data: encoder.encode(`\ufeff${worksheet.toCSV()}`)
+        data: encoder.encode(`\ufeff${spreadsheet.toCSV()}`)
       }))
     );
   }
 
   /**
-   * Loads a workbook from a ZIP file containing CSV files, one worksheet per CSV file (in the order stored in the ZIP).
+   * Loads a workbook from a ZIP file containing CSV files, one spreadsheet per CSV file (in the order stored in the ZIP).
    */
   static async fromZip(data: ArrayBuffer | Uint8Array): Promise<Workbook> {
     const decoder = new TextDecoder();
@@ -185,12 +189,12 @@ class Workbook extends EventTarget {
         continue;
       }
 
-      if (workbook.#worksheets.length >= MAX_WORKSHEETS) {
+      if (workbook.#spreadsheets.length >= MAX_SPREADSHEETS) {
         break;
       }
 
       workbook
-        .addWorksheet(workbook.getUniqueWorksheetName(fileName.replace(/\.csv$/i, '')))
+        .addSpreadsheet(workbook.getUniqueSpreadsheetName(fileName.replace(/\.csv$/i, '')))
         .edit(edit => edit.loadCSV(decoder.decode(content)));
     }
 
