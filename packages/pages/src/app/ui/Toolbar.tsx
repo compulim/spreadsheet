@@ -31,8 +31,8 @@ type ToolbarState = {
   canRedo: boolean;
   canUndo: boolean;
   format: CellNumberFormat | undefined;
+  freezePanes: boolean;
   highlight: string | undefined;
-  locked: boolean;
   merged: boolean;
   nameBox: string;
   status: string;
@@ -51,8 +51,8 @@ type ToolbarActions = {
   setAlign(align: CellAlign | undefined): void;
   setBorder(preset: BorderPreset): void;
   setFormat(format: CellNumberFormat | undefined): void;
+  setFreezePanes(freezePanes: boolean): void;
   setHighlight(name: string | undefined): void;
-  setLocked(locked: boolean): void;
   toggleStyle(style: CellStyle): void;
   undo(): void;
   unformat(): void;
@@ -262,11 +262,16 @@ function Toolbar({
             </ActionList>
           </ActionMenu.Overlay>
         </ActionMenu>
-        <div className="toolbar__lock" title="Lock editing of protected rows and columns">
-          <Text id="lock-label" size="small" weight="semibold">
-            Lock
+        <div className="toolbar__freeze-panes" title="Freeze header rows and columns, and protect them from changes">
+          <Text id="freeze-panes-label" size="small" weight="semibold">
+            Freeze panes
           </Text>
-          <ToggleSwitch aria-labelledby="lock-label" checked={state.locked} onChange={actions.setLocked} size="small" />
+          <ToggleSwitch
+            aria-labelledby="freeze-panes-label"
+            checked={state.freezePanes}
+            onChange={actions.setFreezePanes}
+            size="small"
+          />
         </div>
       </div>
       <div className="toolbar__row">

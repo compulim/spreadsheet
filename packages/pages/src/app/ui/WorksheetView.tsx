@@ -21,15 +21,16 @@ import type {
   CellValue,
   FormattingUpdater,
   Worksheet,
-  WorksheetApp
+  WorksheetApp,
+  WorksheetChangeEvent
 } from '@compulim/spreadsheet';
 
 /**
- * Number of leading rows and columns that become read-only, and frozen on screen, when the lock button is pressed.
- * Change these to protect a different range, e.g. 2 header rows and 1 ID column.
+ * Number of leading rows and columns that are frozen on screen, and protected from changes, when freeze panes is on.
+ * Change these to freeze a different range, e.g. 2 header rows and 1 ID column.
  */
-const LOCKED_ROW_COUNT = 1;
-const LOCKED_COLUMN_COUNT = 1;
+const FROZEN_ROW_COUNT = 1;
+const FROZEN_COLUMN_COUNT = 1;
 
 const ALIGNS: readonly CellAlign[] = ['left', 'center', 'right'];
 const FORMATS: readonly CellNumberFormat[] = ['currency', 'percent', 'date', 'datetime', 'duration'];
@@ -123,13 +124,13 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   if (!elementRef.current) {
     elementRef.current = document.createElement('worksheet-app') as WorksheetApp;
-    elementRef.current.setAttribute('locked-column-count', String(LOCKED_COLUMN_COUNT));
-    elementRef.current.setAttribute('locked-row-count', String(LOCKED_ROW_COUNT));
+    elementRef.current.setAttribute('locked-column-count', String(FROZEN_COLUMN_COUNT));
+    elementRef.current.setAttribute('locked-row-count', String(FROZEN_ROW_COUNT));
   }
 
   const element = elementRef.current;
 
-  const [locked, setLocked] = useState(false);
+  const [freezePanes, setFreezePanes] = useState(false);
   const [status, setStatus] = useState('');
   /** Props of the allowed values dialog, `undefined` if the dialog is closed. */
   const [allowedValuesDialog, setAllowedValuesDialog] = useState<
@@ -140,12 +141,12 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   const { getWorksheetJSON, setWorksheetJSON } = useWorkbookContext();
   const gridContainerRef = useRef<HTMLDivElement>(null);
-  const lockedRef = useRef(locked);
+  const freezePanesRef = useRef(freezePanes);
   // Menus return focus to the grid after closing.
   const returnFocusRef = useRef<HTMLElement>(element);
   const statusTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  lockedRef.current = locked;
+  freezePanesRef.current = freezePanes;
 
   const refresh = useCallback(() => setRevision(revision => revision + 1), []);
 
@@ -163,17 +164,32 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
   useEffect(() => {
     const worksheet = element.worksheet;
-    const handleLockEdit = () => showStatus('Some cells are locked and cannot be edited.');
+    const handleLockEdit = () => showStatus('Frozen cells cannot be edited.');
+    // Protects the frozen cells by canceling any change to them, e.g. formatting, merging, undo and redo.
+    const handleChange = (event: Event) => {
+      const { changes, load } = event as WorksheetChangeEvent;
+
+      if (
+        freezePanesRef.current &&
+        !load &&
+        changes.some(({ x, y }) => x < FROZEN_COLUMN_COUNT || y < FROZEN_ROW_COUNT)
+      ) {
+        event.preventDefault();
+        showStatus('Frozen cells cannot be changed.');
+      }
+    };
 
     worksheet.addEventListener('change', refresh);
     worksheet.addEventListener('selectionchange', refresh);
     worksheet.addEventListener('historychange', refresh);
+    element.addEventListener('change', handleChange);
     element.addEventListener('lockedit', handleLockEdit);
 
     return () => {
       worksheet.removeEventListener('change', refresh);
       worksheet.removeEventListener('selectionchange', refresh);
       worksheet.removeEventListener('historychange', refresh);
+      element.removeEventListener('change', handleChange);
       element.removeEventListener('lockedit', handleLockEdit);
     };
   }, [element, refresh, showStatus]);
@@ -202,8 +218,8 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   }, [activeWorksheet, element, onSaveZip, setWorksheetJSON]);
 
   useEffect(() => {
-    element.toggleAttribute('locked', locked);
-  }, [element, locked]);
+    element.toggleAttribute('locked', freezePanes);
+  }, [element, freezePanes]);
 
   const formatSelection = useCallback(
     (updater: FormattingUpdater) => {
@@ -241,13 +257,9 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
   const mergeSelection = useCallback(() => {
     const worksheet = element.worksheet;
     const { left, top, right, bottom } = worksheet.selection.range;
-    const isEditable = (column: number, row: number) =>
-      !(lockedRef.current && (column < LOCKED_COLUMN_COUNT || row < LOCKED_ROW_COUNT));
 
-    // The selection always covers whole merged cells.
-    if (!isEditable(left, top) || !isEditable(right, bottom)) {
-      showStatus('Some cells are locked and cannot be merged.');
-    } else if (isSelectionMerged(worksheet)) {
+    // Merging or unmerging frozen cells is canceled by the "change" event handler.
+    if (isSelectionMerged(worksheet)) {
       // Unmerges only if all selected cells are merged, otherwise merges all of them.
       worksheet.edit(edit =>
         worksheet
@@ -263,7 +275,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
 
     refresh();
     element.focus();
-  }, [element, refresh, showStatus]);
+  }, [element, refresh]);
 
   const undoOrRedo = useCallback(
     (action: 'undo' | 'redo') => {
@@ -353,9 +365,10 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
     const { column, row } = worksheet.selection.activeCell;
     const topLeft = `${getColumnName(left)}${top + 1}`;
 
-    // Locked cells are the leading rows and columns, the top-left cell is locked if any selected cell is locked.
-    if (lockedRef.current && (left < LOCKED_COLUMN_COUNT || top < LOCKED_ROW_COUNT)) {
-      showStatus('Some cells are locked and cannot be edited.');
+    // Saving would be canceled by the "change" event handler, so the dialog is not opened for frozen cells.
+    // Frozen cells are the leading rows and columns, the top-left cell is frozen if any selected cell is frozen.
+    if (freezePanesRef.current && (left < FROZEN_COLUMN_COUNT || top < FROZEN_ROW_COUNT)) {
+      showStatus('Frozen cells cannot be changed.');
       element.focus();
 
       return;
@@ -416,9 +429,9 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
     [setAllowedValuesOfSelection]
   );
 
-  const handleLockedChange = useCallback(
-    (nextLocked: boolean) => {
-      setLocked(nextLocked);
+  const handleFreezePanesChange = useCallback(
+    (nextFreezePanes: boolean) => {
+      setFreezePanes(nextFreezePanes);
       element.focus();
     },
     [element]
@@ -435,10 +448,10 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
       saveZip,
       setAlign: align => formatSelection(formatting => ({ ...formatting, align })),
       setBorder,
+      setFreezePanes: handleFreezePanesChange,
       setFormat: format => formatSelection(formatting => ({ ...formatting, format })),
       setHighlight: highlight =>
         formatSelection(formatting => ({ ...formatting, highlight: parseHighlight(highlight) })),
-      setLocked: handleLockedChange,
       toggleStyle,
       undo: () => undoOrRedo('undo'),
       unformat: () => formatSelection(() => null)
@@ -446,7 +459,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
     [
       editAllowedValues,
       formatSelection,
-      handleLockedChange,
+      handleFreezePanesChange,
       mergeSelection,
       onOpen,
       printSelection,
@@ -496,6 +509,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
       allowedValues: !!worksheet.getAllowedValues(column, row),
       canRedo: worksheet.canRedo,
       canUndo: worksheet.canUndo,
+      freezePanes,
       format: FORMATS.find(format => isApplied(formatting => formatting?.format === format)),
       highlight: HIGHLIGHTS.find(({ value }) =>
         isApplied(
@@ -503,7 +517,6 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
             !!formatting?.highlight && stringifyHighlight(formatting.highlight).toLowerCase() === value.toLowerCase()
         )
       )?.value,
-      locked,
       merged: isSelectionMerged(worksheet),
       nameBox: left === right && top === bottom ? topLeft : `${topLeft}:${getColumnName(right)}${bottom + 1}`,
       status,
@@ -512,7 +525,7 @@ function WorksheetView({ onOpen, onSaveZip, workbook, worksheet: activeWorksheet
       ) as Record<CellStyle, boolean>,
       valueBox: formatValue(worksheet.getValue(column, row))
     };
-  }, [element, locked, revision, status]);
+  }, [element, freezePanes, revision, status]);
 
   return (
     <div className="worksheet">
