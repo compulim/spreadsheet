@@ -5,6 +5,7 @@ import { type CellPosition, type CellRange, SpreadsheetSelection } from './Sprea
 import {
   array,
   boolean,
+  check,
   finite,
   type InferOutput,
   integer,
@@ -20,7 +21,8 @@ import {
   pipe,
   safeParse,
   string,
-  union
+  union,
+  unknown
 } from 'valibot';
 import { type Highlight, highlightSchema, parseHighlight, stringifyHighlight } from './highlight.ts';
 import { COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
@@ -75,22 +77,42 @@ type CellNumberFormat = 'currency' | 'date' | 'datetime' | 'duration' | 'percent
  */
 type SpreadsheetEdit = {
   setValue(x: number, y: number, valueOrUpdater: CellInput | CellUpdater): void;
-  setValues(
-    valuesOrUpdater: CellInput[][] | CellUpdater,
-    x?: number,
-    y?: number,
-    width?: number,
-    height?: number
-  ): void;
-  setFormattings(
-    formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    x?: number,
-    y?: number,
-    width?: number,
-    height?: number
-  ): void;
+  setValues(x: number, y: number, values: CellInput[][]): void;
+  setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
+  setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
+  setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
   setBorder(
-    range: { x?: number; y?: number; width?: number; height?: number },
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    edges: ReadonlySet<BorderEdges>,
+    value?: boolean
+  ): void;
+  /** `width` must be `Infinity` when `x` is `undefined`. */
+  setBorder(
+    x: undefined,
+    y: number,
+    width: number,
+    height: number,
+    edges: ReadonlySet<BorderEdges>,
+    value?: boolean
+  ): void;
+  /** `height` must be `Infinity` when `y` is `undefined`. */
+  setBorder(
+    x: number,
+    y: undefined,
+    width: number,
+    height: number,
+    edges: ReadonlySet<BorderEdges>,
+    value?: boolean
+  ): void;
+  /** `width` and `height` must be `Infinity` when `x` and `y` are `undefined`. */
+  setBorder(
+    x: undefined,
+    y: undefined,
+    width: number,
+    height: number,
     edges: ReadonlySet<BorderEdges>,
     value?: boolean
   ): void;
@@ -106,6 +128,11 @@ const NUMBER_FORMATS = ['currency', 'date', 'datetime', 'duration', 'percent'] a
 const integerSchema = pipe(number(), integer());
 const nonNegativeIntegerSchema = pipe(number(), integer(), minValue(0));
 const nonNegativeFiniteSchema = pipe(number(), finite(), minValue(0));
+const positiveIntegerSchema = pipe(number(), integer(), minValue(1));
+const gridSchema = pipe(
+  array(array(unknown())),
+  check(rows => rows.every(row => row.length === rows[0]!.length))
+);
 const cellValueSchema = union([boolean(), pipe(number(), finite()), string()]);
 const cellInputSchema = nullish(cellValueSchema);
 const allowedValuesInputSchema = nullish(array(cellValueSchema));
@@ -121,7 +148,6 @@ const formattingInputSchema = nullish(
   })
 );
 
-const positiveIntegerSchema = pipe(number(), integer(), minValue(1));
 const spreadsheetJSONSchema = object({
   version: literal(1),
   columnCount: positiveIntegerSchema,
@@ -236,8 +262,8 @@ function isSameSelection(
  *
  * ```js
  * spreadsheet.edit(edit => {
- *   edit.setValues([['a', 'b']]);
- *   edit.setFormattings([[{ bold: true }]]);
+ *   edit.setValues(0, 0, [['a', 'b']]);
+ *   edit.setFormattings(0, 0, [[{ bold: true }]]);
  * });
  * ```
  *
@@ -512,6 +538,23 @@ class Spreadsheet extends EventTarget {
     }
   }
 
+  #assertWidth(width: number): void {
+    if (!is(positiveIntegerSchema, width)) {
+      throw new RangeError('Width must be a positive integer.');
+    }
+  }
+
+  #assertHeight(height: number): void {
+    if (!is(positiveIntegerSchema, height)) {
+      throw new RangeError('Height must be a positive integer.');
+    }
+  }
+
+  #assertSize(width: number, height: number): void {
+    this.#assertWidth(width);
+    this.#assertHeight(height);
+  }
+
   /**
    * Returns the width of a column in pixels.
    */
@@ -615,14 +658,7 @@ class Spreadsheet extends EventTarget {
    * Returns values of a range as a 2D array (`values[y][x]`). Empty cells are returned as `''`.
    */
   getValues(x: number, y: number, width: number, height: number): CellValue[][] {
-    if (!is(nonNegativeIntegerSchema, width) || !is(nonNegativeIntegerSchema, height)) {
-      throw new RangeError('Width and height must be non-negative integers.');
-    }
-
-    if (!width || !height) {
-      return [];
-    }
-
+    this.#assertSize(width, height);
     this.#assertCell(x, y);
     this.#assertCell(x + width - 1, y + height - 1);
 
@@ -643,49 +679,56 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Sets values from a 2D array (`values[y][x]`), starting at the given cell. Values outside of the spreadsheet are ignored.
+   * Sets values from a 2D array (`values[y][x]`), starting at the given cell. The array must have at least one row and
+   * one column, and all rows must have the same length. Values outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(value, x, y) => nextValue`, e.g.
-   * `setValues(() => '', x, y, width, height)` clears the range.
-   *
-   * @param width Required with an updater function.
-   * @param height Required with an updater function.
+   * `setValues(x, y, width, height, () => '')` clears the range.
    */
-  #setValues(
-    valuesOrUpdater: CellInput[][] | CellUpdater,
-    x: number = 0,
-    y: number = 0,
-    width?: number,
-    height?: number
-  ): void {
+  #setValues(x: number, y: number, values: CellInput[][]): void;
+  #setValues(x: number, y: number, width: number, height: number, updater: CellUpdater): void;
+  #setValues(x: number, y: number, width: CellInput[][] | number, height?: number, updater?: CellUpdater): void {
     this.#assertCell(x, y);
 
-    if (typeof valuesOrUpdater === 'function') {
-      if (!is(nonNegativeIntegerSchema, width) || !is(nonNegativeIntegerSchema, height)) {
-        throw new RangeError('Width and height must be non-negative integers.');
+    if (Array.isArray(width)) {
+      const values = width;
+
+      this.#assertGrid(values, 'Values');
+      this.#forEachCell(x, y, values[0]!.length, values.length, (cellX, cellY) =>
+        this.#setValue(cellX, cellY, values[cellY - y]![cellX - x])
+      );
+    } else {
+      this.#assertSize(width, height!);
+
+      if (typeof updater !== 'function') {
+        throw new TypeError('Updater must be a function.');
       }
 
-      const right = Math.min(x + width!, this.columnCount);
-      const bottom = Math.min(y + height!, this.rowCount);
+      this.#forEachCell(x, y, width, height!, (cellX, cellY) => this.#setValue(cellX, cellY, updater));
+    }
+  }
 
-      for (let cellY = y; cellY < bottom; cellY++) {
-        for (let cellX = x; cellX < right; cellX++) {
-          this.#setValue(cellX, cellY, valuesOrUpdater);
-        }
-      }
-
-      return;
+  /**
+   * Asserts the argument is a 2D array with at least one row and one column, and all rows of the same length.
+   */
+  #assertGrid(grid: unknown, name: string): asserts grid is unknown[][] {
+    if (!is(gridSchema, grid)) {
+      throw new TypeError(`${name} must be a 2D array with all rows of the same length.`);
     }
 
-    const values = valuesOrUpdater;
-    const rowCount = Math.min(values.length, this.rowCount - y);
+    this.#assertSize(grid[0]?.length ?? 0, grid.length);
+  }
 
-    for (let rowOffset = 0; rowOffset < rowCount; rowOffset++) {
-      const rowValues = values[rowOffset] || [];
-      const columnCount = Math.min(rowValues.length, this.columnCount - x);
+  /**
+   * Calls `fn` for every cell of a range, ignoring cells outside of the spreadsheet.
+   */
+  #forEachCell(x: number, y: number, width: number, height: number, fn: (x: number, y: number) => void): void {
+    const right = Math.min(x + width, this.columnCount);
+    const bottom = Math.min(y + height, this.rowCount);
 
-      for (let columnOffset = 0; columnOffset < columnCount; columnOffset++) {
-        this.#setValue(x + columnOffset, y + rowOffset, rowValues[columnOffset]);
+    for (let cellY = y; cellY < bottom; cellY++) {
+      for (let cellX = x; cellX < right; cellX++) {
+        fn(cellX, cellY);
       }
     }
   }
@@ -731,8 +774,10 @@ class Spreadsheet extends EventTarget {
    * - `'outside'`: all four sides of the range.
    * - `'inside'`: between cells inside the range.
    *
-   * Omit `x` (and `width`) to span whole rows, omit `y` (and `height`) to span whole columns. `width` and `height`
-   * default to 1 when `x` or `y` is set. For example, `{ x: 2 }` is column C and `{ y: 4 }` is row 5.
+   * Pass `Infinity` as `width` to span to the end of the rows, `Infinity` as `height` to span to the end of the
+   * columns. `x` and `y` can be `undefined` (same as `0`) only when `width` and `height` are `Infinity` respectively.
+   * For example, `setBorder(1, undefined, 2, Infinity, edges)` is columns B to C and
+   * `setBorder(undefined, 4, Infinity, 1, edges)` is row 5.
    *
    * The right and bottom borders are stored as the left border of the cell on the right and the top border of the
    * cell below, and are ignored on the last column and row.
@@ -744,16 +789,30 @@ class Spreadsheet extends EventTarget {
    * @param value `false` to unset the borders.
    */
   #setBorder(
-    range: { x?: number; y?: number; width?: number; height?: number },
+    x: number | undefined,
+    y: number | undefined,
+    width: number,
+    height: number,
     edges: ReadonlySet<BorderEdges>,
     value: boolean = true
   ): void {
-    const left = range.x ?? 0;
-    const top = range.y ?? 0;
-    const right = left + (range.width ?? (range.x === undefined ? this.columnCount : 1)) - 1;
-    const bottom = top + (range.height ?? (range.y === undefined ? this.rowCount : 1)) - 1;
+    width === Infinity || this.#assertWidth(width);
+    height === Infinity || this.#assertHeight(height);
+
+    if (x === undefined && width !== Infinity) {
+      throw new RangeError('Width must be Infinity when X is undefined.');
+    } else if (y === undefined && height !== Infinity) {
+      throw new RangeError('Height must be Infinity when Y is undefined.');
+    }
+
+    const left = x ?? 0;
+    const top = y ?? 0;
 
     this.#assertCell(left, top);
+
+    const right = width === Infinity ? this.columnCount - 1 : left + width - 1;
+    const bottom = height === Infinity ? this.rowCount - 1 : top + height - 1;
+
     this.#assertCell(right, bottom);
 
     const set = new Set(edges);
@@ -762,32 +821,36 @@ class Spreadsheet extends EventTarget {
       set.add('left').add('right').add('top').add('bottom');
     }
 
-    for (let y = top; y <= bottom; y++) {
-      for (let x = left; x <= right; x++) {
+    for (let cellY = top; cellY <= bottom; cellY++) {
+      for (let cellX = left; cellX <= right; cellX++) {
         if (set.has('inside')) {
           // Merged cells have no inner borders.
-          x > left && !(value && this.#isInsideMerge(x, y, 'left')) && this.#setStoredEdge(x, y, 'left', value);
-          y > top && !(value && this.#isInsideMerge(x, y, 'top')) && this.#setStoredEdge(x, y, 'top', value);
+          cellX > left &&
+            !(value && this.#isInsideMerge(cellX, cellY, 'left')) &&
+            this.#setStoredEdge(cellX, cellY, 'left', value);
+          cellY > top &&
+            !(value && this.#isInsideMerge(cellX, cellY, 'top')) &&
+            this.#setStoredEdge(cellX, cellY, 'top', value);
         }
 
         set.has('left') &&
-          x === left &&
-          !(value && this.#isInsideMerge(x, y, 'left')) &&
-          this.#setStoredEdge(x, y, 'left', value);
+          cellX === left &&
+          !(value && this.#isInsideMerge(cellX, cellY, 'left')) &&
+          this.#setStoredEdge(cellX, cellY, 'left', value);
         set.has('top') &&
-          y === top &&
-          !(value && this.#isInsideMerge(x, y, 'top')) &&
-          this.#setStoredEdge(x, y, 'top', value);
+          cellY === top &&
+          !(value && this.#isInsideMerge(cellX, cellY, 'top')) &&
+          this.#setStoredEdge(cellX, cellY, 'top', value);
         set.has('right') &&
-          x === right &&
-          x + 1 < this.columnCount &&
-          !(value && this.#isInsideMerge(x + 1, y, 'left')) &&
-          this.#setStoredEdge(x + 1, y, 'left', value);
+          cellX === right &&
+          cellX + 1 < this.columnCount &&
+          !(value && this.#isInsideMerge(cellX + 1, cellY, 'left')) &&
+          this.#setStoredEdge(cellX + 1, cellY, 'left', value);
         set.has('bottom') &&
-          y === bottom &&
-          y + 1 < this.rowCount &&
-          !(value && this.#isInsideMerge(x, y + 1, 'top')) &&
-          this.#setStoredEdge(x, y + 1, 'top', value);
+          cellY === bottom &&
+          cellY + 1 < this.rowCount &&
+          !(value && this.#isInsideMerge(cellX, cellY + 1, 'top')) &&
+          this.#setStoredEdge(cellX, cellY + 1, 'top', value);
       }
     }
   }
@@ -859,14 +922,7 @@ class Spreadsheet extends EventTarget {
    * formatting (no styles, `align` of `undefined`).
    */
   getFormattings(x: number, y: number, width: number, height: number): CellFormatting[][] {
-    if (!is(nonNegativeIntegerSchema, width) || !is(nonNegativeIntegerSchema, height)) {
-      throw new RangeError('Width and height must be non-negative integers.');
-    }
-
-    if (!width || !height) {
-      return [];
-    }
-
+    this.#assertSize(width, height);
     this.#assertCell(x, y);
     this.#assertCell(x + width - 1, y + height - 1);
 
@@ -890,51 +946,38 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Sets formattings from a 2D array (`formattings[y][x]`), starting at the given cell. Formattings outside of the
-   * spreadsheet are ignored.
+   * Sets formattings from a 2D array (`formattings[y][x]`), starting at the given cell. The array must have at least
+   * one row and one column, and all rows must have the same length. Formattings outside of the spreadsheet are ignored.
    *
    * Alternatively, sets every cell of a range with an updater function `(formatting, x, y) => nextFormatting`, e.g.
-   * `setFormattings(() => null, x, y, width, height)` removes formatting of the range.
-   *
-   * @param width Required with an updater function.
-   * @param height Required with an updater function.
+   * `setFormattings(x, y, width, height, () => null)` removes formatting of the range.
    */
+  #setFormattings(x: number, y: number, formattings: FormattingInput[][]): void;
+  #setFormattings(x: number, y: number, width: number, height: number, updater: FormattingUpdater): void;
   #setFormattings(
-    formattingsOrUpdater: FormattingInput[][] | FormattingUpdater,
-    x: number = 0,
-    y: number = 0,
-    width?: number,
-    height?: number
+    x: number,
+    y: number,
+    width: FormattingInput[][] | number,
+    height?: number,
+    updater?: FormattingUpdater
   ): void {
     this.#assertCell(x, y);
 
-    if (typeof formattingsOrUpdater === 'function') {
-      if (!is(nonNegativeIntegerSchema, width) || !is(nonNegativeIntegerSchema, height)) {
-        throw new RangeError('Width and height must be non-negative integers.');
+    if (Array.isArray(width)) {
+      const formattings = width;
+
+      this.#assertGrid(formattings, 'Formattings');
+      this.#forEachCell(x, y, formattings[0]!.length, formattings.length, (cellX, cellY) =>
+        this.#setFormatting(cellX, cellY, formattings[cellY - y]![cellX - x])
+      );
+    } else {
+      this.#assertSize(width, height!);
+
+      if (typeof updater !== 'function') {
+        throw new TypeError('Updater must be a function.');
       }
 
-      const right = Math.min(x + width!, this.columnCount);
-      const bottom = Math.min(y + height!, this.rowCount);
-
-      for (let cellY = y; cellY < bottom; cellY++) {
-        for (let cellX = x; cellX < right; cellX++) {
-          this.#setFormatting(cellX, cellY, formattingsOrUpdater);
-        }
-      }
-
-      return;
-    }
-
-    const formattings = formattingsOrUpdater;
-    const rowCount = Math.min(formattings.length, this.rowCount - y);
-
-    for (let rowOffset = 0; rowOffset < rowCount; rowOffset++) {
-      const row = formattings[rowOffset] || [];
-      const columnCount = Math.min(row.length, this.columnCount - x);
-
-      for (let columnOffset = 0; columnOffset < columnCount; columnOffset++) {
-        this.#setFormatting(x + columnOffset, y + rowOffset, row[columnOffset]);
-      }
+      this.#forEachCell(x, y, width, height!, (cellX, cellY) => this.#setFormatting(cellX, cellY, updater));
     }
   }
 
@@ -1016,6 +1059,8 @@ class Spreadsheet extends EventTarget {
     width: number = this.columnCount - x,
     height: number = this.rowCount - y
   ): CellMerge[] {
+    this.#assertSize(width, height);
+
     const merges: CellMerge[] = [];
 
     for (const [key, size] of this.#merges) {
@@ -1082,12 +1127,7 @@ class Spreadsheet extends EventTarget {
    * cleared. The formatting of the first non-empty cell is used. Borders between the merged cells are removed.
    */
   #mergeCells(x: number, y: number, width: number, height: number = 1): void {
-    if (!is(nonNegativeIntegerSchema, width) || width < 1) {
-      throw new RangeError('Width must be a positive integer.');
-    } else if (!is(nonNegativeIntegerSchema, height) || height < 1) {
-      throw new RangeError('Height must be a positive integer.');
-    }
-
+    this.#assertSize(width, height);
     this.#assertCell(x, y);
     this.#assertCell(x + width - 1, y + height - 1);
 
@@ -1169,7 +1209,7 @@ class Spreadsheet extends EventTarget {
   toCSV(): string {
     const { width, height } = this.#getUsedSize();
 
-    return stringifyCSV(this.getValues(0, 0, width, height));
+    return width && height ? stringifyCSV(this.getValues(0, 0, width, height)) : '';
   }
 
   /**
@@ -1188,7 +1228,10 @@ class Spreadsheet extends EventTarget {
    * loading is not meant to be undoable.
    */
   #loadCSV(text: string): void {
-    this.#setValues(parseCSV(text));
+    // CSV rows may have different lengths, set them row by row.
+    parseCSV(text)
+      .slice(0, this.rowCount)
+      .forEach((row, y) => row.length && this.#setValues(0, y, [row]));
     (this.#transaction as { load: boolean }).load = true;
   }
 
@@ -1272,7 +1315,7 @@ class Spreadsheet extends EventTarget {
 
     const { width, height } = this.#getUsedSize();
 
-    width && height && this.#setValues(() => '', 0, 0, width, height);
+    width && height && this.#setValues(0, 0, width, height, () => '');
 
     for (const { x, y, value, formatting } of cells) {
       this.#setValue(x, y, value);

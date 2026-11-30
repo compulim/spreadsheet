@@ -44,7 +44,7 @@ test('setAllowedValues keeps an allowed value and does not change formatting', (
 
   spreadsheet.edit(edit => {
     edit.setValue(0, 0, 'b');
-    edit.setFormattings([[{ bold: true }]]);
+    edit.setFormattings(0, 0, [[{ bold: true }]]);
     edit.setAllowedValues(0, 0, ['a', 'b']);
   });
 

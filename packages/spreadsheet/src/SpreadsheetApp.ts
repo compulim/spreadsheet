@@ -2127,7 +2127,7 @@ class SpreadsheetApp extends HTMLElement {
             if (formattings) {
               const formattingRow = formattings[rowOffset % dataRows];
 
-              edit.setFormattings([[formattingRow?.[columnOffset % (formattingRow?.length || 1)]]], column, row);
+              edit.setFormattings(column, row, [[formattingRow?.[columnOffset % (formattingRow?.length || 1)]]]);
             }
           } else {
             skipped = true;
