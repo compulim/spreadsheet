@@ -37,7 +37,7 @@
 
       document.body.addEventListener('change', event => events.push(event));
 
-      // GIVEN: B2 only allows selecting a fruit.
+      // GIVEN: B2 only allows selecting a fruit, which sets it to the first fruit, "Apple".
       element.worksheet.edit(edit => edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']));
       events.splice(0);
 
@@ -72,7 +72,7 @@
       // THEN: Should dispatch a single "change" event.
       await waitFor(() => expect(element.worksheet.getValue(1, 1)).toBe('Cherry'));
       expect(events).toHaveLength(1);
-      expect(events[0].changes).toEqual([{ type: 'value', x: 1, y: 1, value: 'Cherry', previousValue: '' }]);
+      expect(events[0].changes).toEqual([{ type: 'value', x: 1, y: 1, value: 'Cherry', previousValue: 'Apple' }]);
 
       console.log('🆗');
     </script>

@@ -37,6 +37,9 @@
       // GIVEN: B2 only allows selecting a fruit.
       element.worksheet.edit(edit => edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']));
 
+      // THEN: B2 should be set to the first allowed value, as empty is not allowed.
+      expect(element.worksheet.getValue(1, 1)).toBe('Apple');
+
       // WHEN: Focus on the B2 cell.
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
 

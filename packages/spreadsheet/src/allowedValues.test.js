@@ -39,21 +39,68 @@ test('setAllowedValues with null or an empty array makes the cell free to edit',
   assert.equal(worksheet.getAllowedValues(0, 0), undefined);
 });
 
-test('setAllowedValues does not change value or formatting', () => {
+test('setAllowedValues keeps an allowed value and does not change formatting', () => {
   const worksheet = new Worksheet({ columnCount: 5, rowCount: 5 });
 
   worksheet.edit(edit => {
-    edit.setValue(0, 0, 'x');
+    edit.setValue(0, 0, 'b');
     edit.setFormattings([[{ bold: true }]]);
     edit.setAllowedValues(0, 0, ['a', 'b']);
   });
 
-  assert.equal(worksheet.getValue(0, 0), 'x');
+  assert.equal(worksheet.getValue(0, 0), 'b');
   assert.equal(worksheet.getFormattings(0, 0, 1, 1)[0][0].bold, true);
 
   // Clearing the cell keeps the allowed values.
   worksheet.edit(edit => edit.setValue(0, 0, ''));
   assert.deepEqual(worksheet.getAllowedValues(0, 0), ['a', 'b']);
+});
+
+test('setAllowedValues sets a value not in the list to the first allowed value', () => {
+  const worksheet = new Worksheet({ columnCount: 5, rowCount: 5 });
+  let changes;
+
+  worksheet.edit(edit => edit.setValue(0, 0, 'x'));
+  worksheet.addEventListener('change', event => (changes = event.changes));
+  worksheet.edit(edit => edit.setAllowedValues(0, 0, ['a', 'b']));
+
+  assert.equal(worksheet.getValue(0, 0), 'a');
+  assert.deepEqual(changes, [
+    { type: 'allowedValues', x: 0, y: 0, allowedValues: ['a', 'b'], previousAllowedValues: undefined },
+    { type: 'value', x: 0, y: 0, value: 'a', previousValue: 'x' }
+  ]);
+
+  // Undo restores both the value and the allowed values.
+  assert.equal(worksheet.undo(), true);
+  assert.equal(worksheet.getValue(0, 0), 'x');
+  assert.equal(worksheet.getAllowedValues(0, 0), undefined);
+
+  assert.equal(worksheet.redo(), true);
+  assert.equal(worksheet.getValue(0, 0), 'a');
+  assert.deepEqual(worksheet.getAllowedValues(0, 0), ['a', 'b']);
+});
+
+test('setAllowedValues sets an empty cell to the first allowed value, unless empty is allowed', () => {
+  const worksheet = new Worksheet({ columnCount: 5, rowCount: 5 });
+
+  worksheet.edit(edit => {
+    edit.setAllowedValues(0, 0, [1, 2]);
+    edit.setAllowedValues(1, 0, ['a', '']);
+  });
+
+  assert.equal(worksheet.getValue(0, 0), 1);
+  assert.equal(worksheet.getValue(1, 0), undefined);
+});
+
+test('loadJSON keeps values not in the allowed values as-is', () => {
+  const json = new Worksheet({ columnCount: 5, rowCount: 5 }).toJSON();
+
+  json.cells = [{ x: 0, y: 0, value: 'x' }];
+  json.allowedValues = [{ x: 0, y: 0, values: ['a', 'b'] }];
+
+  const worksheet = Worksheet.fromJSON(json);
+
+  assert.equal(worksheet.getValue(0, 0), 'x');
 });
 
 test('setAllowedValues without changes does not dispatch change', () => {

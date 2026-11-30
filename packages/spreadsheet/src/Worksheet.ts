@@ -942,9 +942,11 @@ class Worksheet extends EventTarget {
   /**
    * Sets the values the user can select for a cell, in order. Only the value of the cell is restricted, not its
    * formatting. Strings are trimmed and duplicates are ignored. An empty string `''` allows the cell to be empty. Setting
-   * `null`, `undefined` or an empty array makes the cell free to edit again. The current value of the cell is kept as-is.
+   * `null`, `undefined` or an empty array makes the cell free to edit again.
    *
    * Allowed values are kept when the cell is cleared. Records an `allowedValues` change if changed.
+   *
+   * Low-level setter used by undo, redo, rollback and `loadJSON()`, which keeps the value of the cell as-is.
    */
   #setAllowedValues(x: number, y: number, allowedValues: readonly CellValue[] | null | undefined): void {
     this.#assertCell(x, y);
@@ -979,6 +981,19 @@ class Worksheet extends EventTarget {
       allowedValues: values.length ? [...values] : undefined,
       previousAllowedValues: previous && [...previous]
     });
+  }
+
+  /**
+   * Sets the allowed values of a cell, same as `#setAllowedValues()`. If the value of the cell is not one of the allowed
+   * values, it is set to the first allowed value. An empty cell is kept empty only if `''` is allowed.
+   */
+  #restrictToAllowedValues(x: number, y: number, allowedValues: readonly CellValue[] | null | undefined): void {
+    this.#setAllowedValues(x, y, allowedValues);
+
+    const values = this.#allowedValues.get(y * this.columnCount + x);
+    const value = this.#rows[y]?.[x] ?? '';
+
+    values && !values.some(allowed => Object.is(allowed, value)) && this.#setValue(x, y, values[0]!);
   }
 
   /**
@@ -1297,7 +1312,7 @@ class Worksheet extends EventTarget {
       setValues: this.#setValues,
       setFormattings: this.#setFormattings,
       setBorder: this.#setBorder,
-      setAllowedValues: this.#setAllowedValues,
+      setAllowedValues: this.#restrictToAllowedValues,
       mergeCells: this.#mergeCells,
       unmergeCells: this.#unmergeCells,
       loadCSV: this.#loadCSV,
