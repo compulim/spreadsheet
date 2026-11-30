@@ -164,7 +164,7 @@ function WorkbookView() {
   // Re-computed on every render, `tabsRevision` is bumped when worksheets are added, removed or renamed.
   void tabsRevision;
 
-  const tabs = workbook.worksheets.map(worksheet => ({ name: workbook.getWorksheetName(worksheet)!, worksheet }));
+  const tabs = workbook.worksheets.map(spreadsheet => ({ name: workbook.getWorksheetName(spreadsheet)!, spreadsheet }));
 
   return (
     <>
@@ -188,7 +188,7 @@ function WorkbookView() {
         </PageLayout.Content>
         <PageLayout.Footer className="app__footer" divider="line" padding="none">
           <SheetBar
-            activeWorksheet={activeWorksheet}
+            activeSpreadsheet={activeWorksheet}
             canAdd={tabs.length < MAX_WORKSHEETS}
             onActivate={setActiveWorksheet}
             onAdd={handleAddSheet}

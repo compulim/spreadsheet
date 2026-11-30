@@ -3,11 +3,11 @@ import type { Spreadsheet } from '@compulim/spreadsheet';
 
 type SheetBarTab = {
   name: string;
-  worksheet: Spreadsheet;
+  spreadsheet: Spreadsheet;
 };
 
 function SheetBar({
-  activeWorksheet,
+  activeSpreadsheet,
   canAdd,
   onActivate,
   onAdd,
@@ -15,12 +15,12 @@ function SheetBar({
   onRename,
   tabs
 }: {
-  activeWorksheet: Spreadsheet | undefined;
+  activeSpreadsheet: Spreadsheet | undefined;
   canAdd: boolean;
-  onActivate: (worksheet: Spreadsheet) => void;
+  onActivate: (spreadsheet: Spreadsheet) => void;
   onAdd: () => void;
-  onDelete: (worksheet: Spreadsheet) => void;
-  onRename: (worksheet: Spreadsheet) => void;
+  onDelete: (spreadsheet: Spreadsheet) => void;
+  onRename: (spreadsheet: Spreadsheet) => void;
   tabs: readonly SheetBarTab[];
 }) {
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -29,7 +29,7 @@ function SheetBar({
     tabListRef.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeWorksheet, tabs.length]);
+  }, [activeSpreadsheet, tabs.length]);
 
   return (
     <div className="sheet-bar">
@@ -44,13 +44,13 @@ function SheetBar({
         +
       </button>
       <div aria-label="Sheets" className="sheet-bar__tabs" ref={tabListRef} role="tablist">
-        {tabs.map(({ name, worksheet }) => (
+        {tabs.map(({ name, spreadsheet }) => (
           <div
-            aria-selected={worksheet === activeWorksheet}
+            aria-selected={spreadsheet === activeSpreadsheet}
             className="sheet-tab"
             key={name}
-            onClick={() => onActivate(worksheet)}
-            onDoubleClick={() => onRename(worksheet)}
+            onClick={() => onActivate(spreadsheet)}
+            onDoubleClick={() => onRename(spreadsheet)}
             role="tab"
             title="Click to select, double-click to rename"
           >
@@ -61,7 +61,7 @@ function SheetBar({
                 className="sheet-tab__close"
                 onClick={event => {
                   event.stopPropagation();
-                  onDelete(worksheet);
+                  onDelete(spreadsheet);
                 }}
                 title={`Delete "${name}"`}
                 type="button"
