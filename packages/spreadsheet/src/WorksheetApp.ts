@@ -1238,6 +1238,9 @@ class WorksheetApp extends HTMLElement {
     const { column, row } = this.#worksheet.selection.activeCell;
     const allowedValues = this.#isEditable(column, row) ? this.#worksheet.getAllowedValues(column, row) : undefined;
 
+    // The editor covers the cell, so it shows the down chevron of the cell too.
+    this.#editor.classList.toggle('grid__editor--allowed-values', !!allowedValues);
+
     if (!allowedValues) {
       this.#dropdownValues = [];
       this.#dropdownIndex = -1;

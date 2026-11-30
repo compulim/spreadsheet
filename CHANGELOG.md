@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allowed values: `edit.setAllowedValues(x, y, values)` and `Worksheet#getAllowedValues(x, y)` restrict a cell to a list of values, shown as a filterable dropdown in `<worksheet-app>` and saved by `toJSON()`
 - Pages: "Allowed values…" toolbar button to edit the allowed values of the selected cells (one per line), or remove them
 - `<worksheet-app>` dispatches a bubbling `change` event (`WorksheetChangeEvent`) for every edit of its worksheet, including selecting an allowed value from the dropdown
-- Allowed values: cells with allowed values show a down chevron, and can only be emptied if `''` is one of the allowed values (shown as "(Empty)" in the dropdown)
+- Allowed values: cells with allowed values show a down chevron (also while editing), and can only be emptied if `''` is one of the allowed values (shown as "(Empty)" in the dropdown)
 - Pages: "Allow empty value" checkbox in the "Allowed values" dialog
 
 ### Fixed
