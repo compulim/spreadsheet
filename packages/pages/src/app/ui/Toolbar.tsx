@@ -6,6 +6,7 @@ import {
   FileZipIcon,
   ImageIcon,
   ItalicIcon,
+  ListUnorderedIcon,
   NumberIcon,
   RedoIcon,
   SquareIcon,
@@ -26,6 +27,7 @@ type BorderPreset = 'left' | 'right' | 'top' | 'bottom' | 'outside' | 'all' | 'n
 
 type ToolbarState = {
   align: CellAlign | undefined;
+  allowedValues: boolean;
   canRedo: boolean;
   canUndo: boolean;
   format: CellNumberFormat | undefined;
@@ -39,6 +41,7 @@ type ToolbarState = {
 };
 
 type ToolbarActions = {
+  editAllowedValues(): void;
   merge(): void;
   open(): void;
   print(): void;
@@ -199,6 +202,13 @@ function Toolbar({
               description="Merge the selected cells of each row, click again to unmerge (Ctrl+M)"
               icon={TableIcon}
               onClick={actions.merge}
+            />
+            <ActionBar.IconButton
+              aria-label="Allowed values…"
+              aria-pressed={state.allowedValues}
+              description="Restrict the selected cells to a list of values, picked from a dropdown"
+              icon={ListUnorderedIcon}
+              onClick={actions.editAllowedValues}
             />
             <ActionBar.IconButton
               aria-label="Unformat"

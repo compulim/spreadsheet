@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "valibot": "https://esm.sh/valibot@1.5.0",
+          "worksheet": "../static/js/index.mjs"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+    <style>
+      /* Hide the blinking caret to make screenshots stable. */
+      .grid__editor {
+        caret-color: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import 'worksheet';
+    </script>
+    <worksheet-app id="spreadsheet"></worksheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const element = document.getElementById('spreadsheet');
+
+      // GIVEN: B2 allows fruits, B3 allows numbers, and B4 allows empty value.
+      element.worksheet.edit(edit => {
+        edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']);
+        edit.setAllowedValues(1, 2, [1, 2, 3]);
+        edit.setAllowedValues(1, 3, ['', 'Yes', 'No']);
+      });
+
+      // THEN: Should show a down chevron on B2, B3, and B4, while they are not focused.
+      await waitFor(() => expect(document.querySelectorAll('.grid__cell--allowed-values')).toHaveLength(3));
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Focus on the B2 cell.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+
+      // THEN: Should show a dropdown with all allowed values, with "Apple" highlighted.
+      await waitFor(() =>
+        expect(
+          [...document.querySelectorAll('.grid__dropdown-option--highlighted')].map(({ textContent }) => textContent)
+        ).toEqual(['Apple'])
+      );
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Type "an".
+      await stub.EXPERIMENTAL_type('an');
+
+      // THEN: Should keep the down chevron in edit mode and only show "Banana".
+      await waitFor(() =>
+        expect([...document.querySelectorAll('.grid__dropdown-option')].map(({ textContent }) => textContent)).toEqual([
+          'Banana'
+        ])
+      );
+      expect(document.querySelector('.grid__editor').classList.contains('grid__editor--allowed-values')).toBe(true);
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Press Escape, focus on the D4 cell to close the dropdown, then focus on the B4 cell.
+      // The keystrokes are from https://www.w3.org/TR/webdriver1/#keyboard-actions.
+      await stub.EXPERIMENTAL_type('\uE00C');
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--d4'));
+      await waitFor(() => expect(element.worksheet.selection.activeCell).toEqual({ column: 3, row: 3 }));
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b4'));
+
+      // THEN: Should show a dropdown with "(Empty)" highlighted.
+      await waitFor(() =>
+        expect(
+          document
+            .querySelector('.grid__dropdown-option--highlighted')
+            ?.classList.contains('grid__dropdown-option--empty')
+        ).toBe(true)
+      );
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>

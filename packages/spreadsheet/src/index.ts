@@ -4,6 +4,7 @@ export { type Highlight } from './highlight.ts';
 export {
   type BorderEdges,
   type CellAlign,
+  type CellAllowedValuesChange,
   type CellBorder,
   type CellBorderChange,
   type CellChange,

@@ -12,13 +12,20 @@ class WorksheetChangeEvent extends Event {
   constructor(
     type: string,
     {
+      bubbles,
       changes,
       load,
       undo,
       worksheet
-    }: { changes: readonly WorksheetChange[]; load: boolean; undo?: WorksheetUndo | undefined; worksheet: Worksheet }
+    }: {
+      bubbles?: boolean | undefined;
+      changes: readonly WorksheetChange[];
+      load: boolean;
+      undo?: WorksheetUndo | undefined;
+      worksheet: Worksheet;
+    }
   ) {
-    super(type);
+    super(type, { bubbles: !!bubbles });
 
     this.changes = changes;
     this.load = load;
