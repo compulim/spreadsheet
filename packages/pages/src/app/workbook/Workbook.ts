@@ -164,9 +164,9 @@ class Workbook extends EventTarget {
   /**
    * Saves all spreadsheets as CSV files (named `<sheet name>.csv`) into a ZIP file.
    *
-   * With `{ multiple: true }`, also saves formattings, borders, allowed values and column widths of each spreadsheet as
-   * `<sheet name>.formattings.csv`, `<sheet name>.borders.csv`, `<sheet name>.allowedValues.csv` and
-   * `<sheet name>.columnWidths.csv`.
+   * With `{ multiple: true }`, also saves formattings, borders, merged cells, allowed values and column widths of each
+   * spreadsheet as `<sheet name>.formattings.csv`, `<sheet name>.borders.csv`, `<sheet name>.merges.csv`,
+   * `<sheet name>.allowedValues.csv` and `<sheet name>.columnWidths.csv`.
    */
   async toZip({ multiple = false }: { multiple?: boolean | undefined } = {}): Promise<Uint8Array> {
     return createZip(
@@ -176,8 +176,8 @@ class Workbook extends EventTarget {
 
   /**
    * Loads a workbook from a ZIP file containing CSV files, one spreadsheet per CSV file (in the order stored in the ZIP).
-   * `<name>.formattings.csv`, `<name>.borders.csv`, `<name>.allowedValues.csv` and `<name>.columnWidths.csv` next to
-   * `<name>.csv` are loaded into the same spreadsheet.
+   * `<name>.formattings.csv`, `<name>.borders.csv`, `<name>.merges.csv`, `<name>.allowedValues.csv` and
+   * `<name>.columnWidths.csv` next to `<name>.csv` are loaded into the same spreadsheet.
    */
   static async fromZip(data: ArrayBuffer | Uint8Array): Promise<Workbook> {
     const decoder = new TextDecoder();

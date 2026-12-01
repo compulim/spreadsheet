@@ -2,13 +2,13 @@ import type { Spreadsheet, SpreadsheetCSVFiles, SpreadsheetCSVFilesInput } from 
 import type { ZipEntry } from '../../zip.ts';
 
 /** Files saved next to `<sheet name>.csv` in "multiple CSV files" format, e.g. `<sheet name>.borders.csv`. */
-const COMPANION_FILE_NAMES = ['formattings', 'borders', 'allowedValues', 'columnWidths'] as const;
+const COMPANION_FILE_NAMES = ['formattings', 'borders', 'merges', 'allowedValues', 'columnWidths'] as const;
 
 const COMPANION_FILE_PATTERN = new RegExp(`^(.*)\\.(${COMPANION_FILE_NAMES.join('|')})\\.csv$`, 'iu');
 
 /**
  * Returns the ZIP entries of a spreadsheet: `<name>.csv` with values and, if `multiple`, `<name>.formattings.csv`,
- * `<name>.borders.csv`, `<name>.allowedValues.csv` and `<name>.columnWidths.csv`.
+ * `<name>.borders.csv`, `<name>.merges.csv`, `<name>.allowedValues.csv` and `<name>.columnWidths.csv`.
  */
 function toCSVZipEntries(name: string, spreadsheet: Spreadsheet, multiple: boolean = false): ZipEntry[] {
   const encoder = new TextEncoder();
@@ -29,8 +29,8 @@ function toCSVZipEntries(name: string, spreadsheet: Spreadsheet, multiple: boole
 
 /**
  * Groups CSV files (in the order given) into spreadsheets: `<name>.csv` is the values and, if any,
- * `<name>.formattings.csv`, `<name>.borders.csv`, `<name>.allowedValues.csv` and `<name>.columnWidths.csv`
- * (case-insensitive) are loaded into the same spreadsheet. A companion file without `<name>.csv` is a spreadsheet on its own.
+ * `<name>.formattings.csv`, `<name>.borders.csv`, `<name>.merges.csv`, `<name>.allowedValues.csv` and
+ * `<name>.columnWidths.csv` (case-insensitive) are loaded into the same spreadsheet. A companion file without `<name>.csv` is a spreadsheet on its own.
  */
 function groupCSVFiles(
   files: readonly { fileName: string; text: string }[]
