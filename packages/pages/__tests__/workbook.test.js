@@ -501,8 +501,8 @@ describe('Workbook', () => {
       'Empty.allowedValues.csv'
     ]);
     assert.equal(entries['First.csv'], '\ufeffa,b\r\n');
-    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}"\r\n');
-    assert.equal(entries['First.borders.csv'], '\ufeffright,top left\r\n');
+    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}",\r\n');
+    assert.equal(entries['First.borders.csv'], '\ufeff,top left\r\n');
     assert.equal(entries['First.allowedValues.csv'], '\ufeff,"["""",""b"",123,true]"\r\n');
 
     const loaded = await Workbook.fromZip(zip);

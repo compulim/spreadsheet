@@ -230,13 +230,16 @@ type SpreadsheetEdit = {
 };
 
 /**
- * Multiple CSV files of a spreadsheet, as returned by `toCSV({ multiple: true })`. Every file starts at A1 and is empty
+ * Multiple CSV files of a spreadsheet, as returned by `toCSV({ multiple: true })`. Every file starts at A1 and has the
+ * same dimension, which covers every cell with a value, formatting, border or allowed values. Every file is empty
  * (`''`) if there is nothing to save.
  *
- * - `values`: cell values, same as `toCSV()`.
+ * - `values`: cell values.
  * - `formattings`: formatting of each cell as JSON, with only properties which are set, e.g.
  *   `{"bold":true,"italic":true}`.
- * - `borders`: borders of each cell, separated by a space, in the order of `top right bottom left`, e.g. `top left`.
+ * - `borders`: top and left borders of each cell, separated by a space, e.g. `top left`, `top` or `left`. The right and
+ *   bottom borders are not saved, as they are the left border of the cell on the right, and the top border of the cell
+ *   below.
  * - `allowedValues`: allowed values of each cell as a JSON array, e.g. `["abc",123,true]`, or `["","abc"]` if the
  *   cell can be empty.
  */
@@ -245,7 +248,7 @@ type SpreadsheetCSVFiles = { values: string; formattings: string; borders: strin
 type SpreadsheetCSVFilesInput = Partial<Readonly<SpreadsheetCSVFiles>>;
 type ToCSVInit = { multiple?: boolean | undefined };
 
-const BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+const BORDER_SIDES = ['top', 'left'] as const;
 const CSV_FILE_NAMES = ['values', 'formattings', 'borders', 'allowedValues'] as const;
 
 const NUMBER_FORMATS = ['currency', 'date', 'datetime', 'duration', 'percent'] as const;
@@ -1354,52 +1357,52 @@ class Spreadsheet extends EventTarget {
       return values;
     }
 
+    // All files have the same dimension, covering every cell with a value, formatting, border or allowed values.
+    let csvWidth = width;
+    let csvHeight = height;
+
+    for (const map of [this.#formattings, this.#borders, this.#allowedValues] as Map<number, unknown>[]) {
+      for (const key of map.keys()) {
+        csvWidth = Math.max(csvWidth, (key % this.columnCount) + 1);
+        csvHeight = Math.max(csvHeight, Math.floor(key / this.columnCount) + 1);
+      }
+    }
+
+    const stringify = (getCell: (x: number, y: number) => CellValue): string => {
+      const rows: CellValue[][] = [];
+
+      for (let y = 0; y < csvHeight; y++) {
+        const row: CellValue[] = [];
+
+        for (let x = 0; x < csvWidth; x++) {
+          row.push(getCell(x, y));
+        }
+
+        rows.push(row);
+      }
+
+      return stringifyCSV(rows);
+    };
+
     return {
-      values,
-      formattings: this.#stringifyCSVOf(this.#formattings, (x, y) => {
+      values: stringify((x, y) => this.getValue(x, y) ?? ''),
+      formattings: stringify((x, y) => {
         const formatting = toCellFormatting(this.#formattings.get(y * this.columnCount + x) || DEFAULT_FORMATTING);
         const entries = Object.entries(formatting).filter(([, value]) => value !== false && value !== undefined);
 
         return entries.length ? JSON.stringify(Object.fromEntries(entries)) : '';
       }),
-      borders: this.#stringifyCSVOf(this.#borders, (x, y) => {
-        const border = this.getBorder(x, y);
+      borders: stringify((x, y) => {
+        const border = this.#borders.get(y * this.columnCount + x);
 
-        return BORDER_SIDES.filter(side => border[side]).join(' ');
+        return border ? BORDER_SIDES.filter(side => border[side]).join(' ') : '';
       }),
-      allowedValues: this.#stringifyCSVOf(this.#allowedValues, (x, y) => {
+      allowedValues: stringify((x, y) => {
         const allowedValues = this.#allowedValues.get(y * this.columnCount + x);
 
         return allowedValues ? JSON.stringify(allowedValues) : '';
       })
     };
-  }
-
-  /**
-   * Serializes into CSV, from A1 to the last cell stored in the map (keyed by `y * columnCount + x`).
-   */
-  #stringifyCSVOf(map: Map<number, unknown>, getText: (x: number, y: number) => string): string {
-    let width = 0;
-    let height = 0;
-
-    for (const key of map.keys()) {
-      width = Math.max(width, (key % this.columnCount) + 1);
-      height = Math.max(height, Math.floor(key / this.columnCount) + 1);
-    }
-
-    const rows: CellValue[][] = [];
-
-    for (let y = 0; y < height; y++) {
-      const row: CellValue[] = [];
-
-      for (let x = 0; x < width; x++) {
-        row.push(getText(x, y));
-      }
-
-      rows.push(row);
-    }
-
-    return stringifyCSV(rows);
   }
 
   /**
@@ -1446,12 +1449,9 @@ class Spreadsheet extends EventTarget {
       for (const side of text.split(/\s+/u)) {
         if (side === 'top' || side === 'left') {
           this.#setStoredEdge(x, y, side, true);
-        } else if (side === 'right') {
-          x + 1 < this.columnCount && this.#setStoredEdge(x + 1, y, 'left', true);
-        } else if (side === 'bottom') {
-          y + 1 < this.rowCount && this.#setStoredEdge(x, y + 1, 'top', true);
         } else {
-          throw new TypeError(`Border must be any of "top", "right", "bottom" or "left", got "${side}".`);
+          // Right and bottom borders are the left border of the cell on the right, and the top border of the cell below.
+          throw new TypeError(`Border must be "top" or "left", got "${side}".`);
         }
       }
     });
