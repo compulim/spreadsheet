@@ -2,7 +2,7 @@ import { calculate } from './calculator.ts';
 import { formatValue, inferValue, parseTSV, stringifyTSV } from './csv.ts';
 import { formatDisplayValue } from './numberFormats.ts';
 import { getColumnName } from './getColumnName.ts';
-import type { CellFormatting, CellValue } from './Spreadsheet.ts';
+import type { CellFormatting, CellValue, SpreadsheetChange } from './Spreadsheet.ts';
 import { Spreadsheet } from './Spreadsheet.ts';
 import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
 import { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';
@@ -406,9 +406,14 @@ class SpreadsheetApp extends HTMLElement {
    * Re-renders what a transaction changed.
    */
   #handleChange = (event: Event) => {
-    const { changes, load, spreadsheet } = event as SpreadsheetChangeEvent;
+    const { changes, load, spreadsheet, transaction } = event as SpreadsheetChangeEvent;
+    const { length } = changes;
 
-    if (!this.dispatchEvent(new SpreadsheetChangeEvent('change', { bubbles: true, changes, load, spreadsheet }))) {
+    if (
+      !this.dispatchEvent(
+        new SpreadsheetChangeEvent('change', { bubbles: true, changes, load, spreadsheet, transaction })
+      )
+    ) {
       // Canceled, the spreadsheet reverts the changes. Re-render in case a cell was showing the canceled edit.
       event.preventDefault();
       this.#contentDirty = true;
@@ -420,6 +425,18 @@ class SpreadsheetApp extends HTMLElement {
     // Undo or redo discards the pending edit.
     !load && !changeEventUndo.has(event) && this.#cancelEdit();
 
+    this.#renderChanges(changes);
+
+    // Listeners called afterward may add changes to the transaction (`event.transaction`), render them too.
+    queueMicrotask(
+      () => !event.defaultPrevented && changes.length > length && this.#renderChanges(changes.slice(length))
+    );
+  };
+
+  /**
+   * Marks the content dirty if any of the changes is rendered, and schedules a render.
+   */
+  #renderChanges(changes: readonly SpreadsheetChange[]) {
     for (const change of changes) {
       if (change.type === 'value') {
         const { x, y: row } = change;
@@ -442,7 +459,7 @@ class SpreadsheetApp extends HTMLElement {
     // active cell is not updated by `selectionchange`.
     changes.some(({ type }) => type === 'merge') ? this.#updateSelection() : this.#updateDropdown();
     this.#scheduleRender();
-  };
+  }
 
   /**
    * Shows the selection. If it was set from outside (e.g. by undo), also commits the pending edit and scrolls to it.

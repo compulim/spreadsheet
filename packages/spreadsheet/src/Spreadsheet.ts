@@ -229,6 +229,11 @@ type SpreadsheetEdit = {
    */
   loadJSON(json: unknown): void;
 };
+/**
+ * Editing functions of the `change` event (`SpreadsheetChangeEvent#transaction`), to edit more cells in the same
+ * transaction. Loading is not supported.
+ */
+type SpreadsheetTransaction = Omit<SpreadsheetEdit, 'loadCSV' | 'loadJSON'>;
 
 /**
  * Multiple CSV files of a spreadsheet, as returned by `toCSV({ multiple: true })`. Every file starts at A1 and has the
@@ -395,6 +400,20 @@ function isSameSelection(
   );
 }
 
+function throwReplayEdit(): never {
+  throw new Error('Cannot edit the transaction of an undo or redo.');
+}
+
+/** Transaction of the `change` event of an undo or redo, which cannot be edited. */
+const replayTransaction: SpreadsheetTransaction = Object.freeze({
+  setValues: throwReplayEdit,
+  setFormattings: throwReplayEdit,
+  setBorder: throwReplayEdit,
+  setAllowedValues: throwReplayEdit,
+  mergeCells: throwReplayEdit,
+  unmergeCells: throwReplayEdit
+} satisfies Record<keyof SpreadsheetTransaction, () => never>);
+
 /**
  * A single spreadsheet of 50 columns by 10,000 rows (by default). Values are stored sparsely.
  * All coordinates (`x` for column, `y` for row) are zero-based.
@@ -413,7 +432,8 @@ function isSameSelection(
  * new and previous values, so listeners (e.g. an undo history) know exactly what was modified. If the callback throws,
  * all of its changes are rolled back and no event is dispatched. If a listener calls `preventDefault()` on the event,
  * all of its changes are rolled back, the version is restored and nothing goes to the undo history, as if nothing had
- * happened. The same applies to the `change` event of an undo or redo.
+ * happened. The same applies to the `change` event of an undo or redo. Listeners can edit more cells in the same
+ * transaction through `event.transaction`, which are reverted and undone together with it.
  *
  * Every transaction with changes gives the spreadsheet a new `version` (a GUID). `edit()` returns an object to undo
  * the transaction, only callable while the spreadsheet is still at the version right after it. Undoing restores the
@@ -1774,6 +1794,8 @@ class Spreadsheet extends EventTarget {
    * widths set by `loadJSON()`), the version is restored, it is not added to the undo history, and the returned `undo()`
    * does nothing.
    * Calling `edit()` inside a transaction joins it, the returned object cannot undo it separately.
+   * Listeners of the `change` event can edit more cells in the same transaction through `event.transaction`. These
+   * changes are appended to `event.changes`, reverted by `preventDefault()` and undone together with the transaction.
    *
    * The returned `undo()` reverts the changes of the transaction and restores the
    * version before it. It throws if the spreadsheet is not at the version right after the transaction.
@@ -1840,12 +1862,62 @@ class Spreadsheet extends EventTarget {
 
     this.#version = version;
 
+    // The undo shares the `changes` array, so it also covers changes made through the `transaction` of the event.
     const undo = this.#createUndo(changes, previousVersion, version);
-    const event = new SpreadsheetChangeEvent('change', { changes, load: transaction.load, spreadsheet: this });
+    let dispatching = true;
+
+    const eventTransaction = Object.freeze(
+      Object.fromEntries(
+        Object.entries(functions)
+          .filter(([name]) => name !== 'loadCSV' && name !== 'loadJSON')
+          .map(([name, fn]) => [
+            name,
+            (...args: any[]) => {
+              if (!dispatching) {
+                throw new Error('The transaction can only be edited while the change event is being dispatched.');
+              } else if (event.defaultPrevented) {
+                throw new Error('The transaction was aborted by preventDefault().');
+              } else if (this.#transaction) {
+                throw new Error('Cannot edit the transaction of the change event inside edit().');
+              }
+
+              const { length } = changes;
+
+              this.#transaction = transaction;
+
+              try {
+                fn.apply(this, args);
+              } catch (error) {
+                // Reverts partial changes of the failed call, the transaction stays as before the call.
+                this.#apply(changes.splice(length).reverse(), true);
+
+                throw error;
+              } finally {
+                this.#transaction = undefined;
+              }
+            }
+          ])
+      )
+    ) as SpreadsheetTransaction;
+
+    const event = new SpreadsheetChangeEvent('change', {
+      changes,
+      load: transaction.load,
+      spreadsheet: this,
+      transaction: eventTransaction
+    });
 
     changeEventUndo.set(event, undo);
 
-    if (changes.length && !this.#dispatchChange(event)) {
+    let dispatched: boolean;
+
+    try {
+      dispatched = !changes.length || this.#dispatchChange(event);
+    } finally {
+      dispatching = false;
+    }
+
+    if (!dispatched) {
       // The `change` event was canceled, as if nothing had happened.
       this.#apply([...changes].reverse(), true);
       this.#version = previousVersion;
@@ -1893,7 +1965,14 @@ class Spreadsheet extends EventTarget {
 
     if (
       ordered.length &&
-      !this.#dispatchChange(new SpreadsheetChangeEvent('change', { changes: ordered, load: false, spreadsheet: this }))
+      !this.#dispatchChange(
+        new SpreadsheetChangeEvent('change', {
+          changes: ordered,
+          load: false,
+          spreadsheet: this,
+          transaction: replayTransaction
+        })
+      )
     ) {
       // The `change` event was canceled, as if nothing had happened.
       this.#apply([...ordered].reverse(), !isUndo);
@@ -1973,6 +2052,7 @@ export {
   type SpreadsheetEdit,
   type SpreadsheetJSON,
   type SpreadsheetRedo,
+  type SpreadsheetTransaction,
   type SpreadsheetUndo,
   type ToCSVInit
 };
