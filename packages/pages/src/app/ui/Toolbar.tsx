@@ -46,8 +46,10 @@ type ToolbarActions = {
   open(): void;
   print(): void;
   redo(): void;
-  saveCSV(): void;
-  saveZip(): void;
+  /** Saves the current sheet, `multiple` to save in "multiple CSV files" format (in a ZIP file). */
+  saveCSV(multiple: boolean): void;
+  /** Saves all sheets in a ZIP file, `multiple` to save in "multiple CSV files" format. */
+  saveZip(multiple: boolean): void;
   setAlign(align: CellAlign | undefined): void;
   setBorder(preset: BorderPreset): void;
   setFormat(format: CellNumberFormat | undefined): void;
@@ -120,17 +122,31 @@ function Toolbar({
               icon={FileDirectoryOpenFillIcon}
               onClick={actions.open}
             />
-            <ActionBar.IconButton
-              aria-label="Save sheet (CSV)"
-              description="Save the current sheet as a CSV file"
+            <ActionBar.Menu
+              aria-label="Save sheet"
               icon={DownloadIcon}
-              onClick={actions.saveCSV}
+              items={[
+                { label: 'As CSV file (values only)', onClick: () => actions.saveCSV(false) },
+                {
+                  label: 'As multiple CSV files (values, formattings, borders and allowed values) in a ZIP file',
+                  onClick: () => actions.saveCSV(true)
+                }
+              ]}
+              returnFocusRef={returnFocusRef}
+              size="small"
             />
-            <ActionBar.IconButton
-              aria-label="Save workbook (ZIP)"
-              description="Save all sheets as CSV files in a ZIP file"
+            <ActionBar.Menu
+              aria-label="Save workbook"
               icon={FileZipIcon}
-              onClick={actions.saveZip}
+              items={[
+                { label: 'As CSV files (values only) in a ZIP file', onClick: () => actions.saveZip(false) },
+                {
+                  label: 'As multiple CSV files (values, formattings, borders and allowed values) in a ZIP file',
+                  onClick: () => actions.saveZip(true)
+                }
+              ]}
+              returnFocusRef={returnFocusRef}
+              size="small"
             />
             <ActionBar.IconButton
               aria-label="Print selected cells"

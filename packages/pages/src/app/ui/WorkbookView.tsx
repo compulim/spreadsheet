@@ -72,15 +72,21 @@ function WorkbookView() {
 
   const handleOpen = useCallback(() => fileInputRef.current?.click(), []);
 
-  const handleSaveZip = useCallback(async () => {
-    flush();
+  const handleSaveZip = useCallback(
+    async (multiple: boolean) => {
+      flush();
 
-    try {
-      download(new Blob([(await workbook.toZip()) as BlobPart], { type: 'application/zip' }), 'workbook.zip');
-    } catch (error) {
-      alert(`Failed to save workbook: ${(error as Error).message}`);
-    }
-  }, [flush, workbook]);
+      try {
+        download(
+          new Blob([(await workbook.toZip({ multiple })) as BlobPart], { type: 'application/zip' }),
+          'workbook.zip'
+        );
+      } catch (error) {
+        alert(`Failed to save workbook: ${(error as Error).message}`);
+      }
+    },
+    [flush, workbook]
+  );
 
   const handleFileChange = useCallback(
     async (event: ChangeEvent<HTMLInputElement>) => {

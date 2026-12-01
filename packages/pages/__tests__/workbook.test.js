@@ -8,7 +8,7 @@ const ROW_COUNT = 10_000;
 import { getColumnName } from '../src/app/getColumnName.ts';
 import { Workbook } from '../src/app/workbook/Workbook.ts';
 import { Spreadsheet } from '@compulim/spreadsheet';
-import { createZip } from '../src/app/zip.ts';
+import { createZip, readZip } from '../src/app/zip.ts';
 
 describe('Spreadsheet', () => {
   test('dimensions', () => {
@@ -471,6 +471,81 @@ describe('Workbook', () => {
       ['Sales']
     );
     assert.deepEqual(workbook.spreadsheets[0].getValues(0, 0, 3, 1), [[1, 2, '']]);
+  });
+
+  test('ZIP round trip with multiple CSV files', async () => {
+    const workbook = new Workbook();
+    const first = workbook.addSpreadsheet('First');
+
+    workbook.addSpreadsheet('Empty');
+    first.edit(edit => {
+      edit.setValues(0, 0, [['a', 'b']]);
+      edit.setFormattings(0, 0, [[{ bold: true, italic: true }]]);
+      edit.setBorder(1, 0, 1, 1, new Set(['top', 'left']));
+      edit.setAllowedValues(1, 0, ['', 'b', 123, true]);
+    });
+
+    const zip = await workbook.toZip({ multiple: true });
+    // Keeps the byte order mark.
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    const entries = Object.fromEntries((await readZip(zip)).map(({ name, data }) => [name, decoder.decode(data)]));
+
+    assert.deepEqual(Object.keys(entries), [
+      'First.csv',
+      'First.formattings.csv',
+      'First.borders.csv',
+      'First.allowedValues.csv',
+      'Empty.csv',
+      'Empty.formattings.csv',
+      'Empty.borders.csv',
+      'Empty.allowedValues.csv'
+    ]);
+    assert.equal(entries['First.csv'], '\ufeffa,b\r\n');
+    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}",\r\n');
+    assert.equal(entries['First.borders.csv'], '\ufeff,top left\r\n');
+    assert.equal(entries['First.allowedValues.csv'], '\ufeff,"["""",""b"",123,true]"\r\n');
+
+    const loaded = await Workbook.fromZip(zip);
+
+    assert.deepEqual(
+      loaded.spreadsheets.map(spreadsheet => loaded.getSpreadsheetName(spreadsheet)),
+      ['First', 'Empty']
+    );
+    assert.deepEqual(loaded.spreadsheets[0].toCSV({ multiple: true }), first.toCSV({ multiple: true }));
+    assert.equal(loaded.spreadsheets[1].toCSV(), '');
+  });
+
+  test('without values CSV, other CSV files are loaded as spreadsheets', async () => {
+    const encoder = new TextEncoder();
+    const zip = await createZip([
+      { name: 'Data.Borders.csv', data: encoder.encode('top\n') },
+      { name: 'sales.borders.CSV', data: encoder.encode('left\n') },
+      { name: 'folder/Sales.csv', data: encoder.encode('1\n') }
+    ]);
+
+    const workbook = await Workbook.fromZip(zip);
+
+    assert.deepEqual(
+      workbook.spreadsheets.map(spreadsheet => workbook.getSpreadsheetName(spreadsheet)),
+      ['Data.Borders', 'Sales']
+    );
+    assert.equal(workbook.spreadsheets[0].getValue(0, 0), 'top');
+    assert.deepEqual(workbook.spreadsheets[1].getBorder(0, 0), { top: false, right: false, bottom: false, left: true });
+  });
+
+  test('CSV files of the same name in different folders are separate spreadsheets', async () => {
+    const encoder = new TextEncoder();
+    const zip = await createZip([
+      { name: 'a/Sales.csv', data: encoder.encode('1\n') },
+      { name: 'b/Sales.csv', data: encoder.encode('2\n') }
+    ]);
+
+    const workbook = await Workbook.fromZip(zip);
+
+    assert.deepEqual(
+      workbook.spreadsheets.map(spreadsheet => workbook.getSpreadsheetName(spreadsheet)),
+      ['Sales', 'Sales (2)']
+    );
   });
 });
 

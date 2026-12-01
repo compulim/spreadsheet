@@ -2,6 +2,7 @@ import { createZip, readZip } from '../zip.ts';
 import { SpreadsheetChangeEvent, Spreadsheet } from '@compulim/spreadsheet';
 import { SpreadsheetEvent } from './SpreadsheetEvent.ts';
 import { MAX_SPREADSHEET_NAME_LENGTH, MAX_SPREADSHEETS } from './constants.ts';
+import { groupCSVFiles, toCSVZipEntries } from './private/csvZipEntries.ts';
 import { sanitizeSpreadsheetName, validateSpreadsheetName } from './private/spreadsheetName.ts';
 
 /**
@@ -162,25 +163,25 @@ class Workbook extends EventTarget {
 
   /**
    * Saves all spreadsheets as CSV files (named `<sheet name>.csv`) into a ZIP file.
+   *
+   * With `{ multiple: true }`, also saves formattings, borders and allowed values of each spreadsheet as
+   * `<sheet name>.formattings.csv`, `<sheet name>.borders.csv` and `<sheet name>.allowedValues.csv`.
    */
-  async toZip(): Promise<Uint8Array> {
-    const encoder = new TextEncoder();
-
+  async toZip({ multiple = false }: { multiple?: boolean | undefined } = {}): Promise<Uint8Array> {
     return createZip(
-      this.#spreadsheets.map(spreadsheet => ({
-        name: `${this.#names.get(spreadsheet)}.csv`,
-        // Byte order mark so Excel recognizes the CSV file as UTF-8.
-        data: encoder.encode(`\ufeff${spreadsheet.toCSV()}`)
-      }))
+      this.#spreadsheets.flatMap(spreadsheet => toCSVZipEntries(this.#names.get(spreadsheet)!, spreadsheet, multiple))
     );
   }
 
   /**
    * Loads a workbook from a ZIP file containing CSV files, one spreadsheet per CSV file (in the order stored in the ZIP).
+   * `<name>.formattings.csv`, `<name>.borders.csv` and `<name>.allowedValues.csv` next to `<name>.csv` are loaded into
+   * the same spreadsheet.
    */
   static async fromZip(data: ArrayBuffer | Uint8Array): Promise<Workbook> {
     const decoder = new TextDecoder();
     const workbook = new Workbook();
+    const files: { fileName: string; text: string }[] = [];
 
     for (const { name, data: content } of await readZip(data)) {
       const fileName = name.split('/').pop() || '';
@@ -189,13 +190,15 @@ class Workbook extends EventTarget {
         continue;
       }
 
+      files.push({ fileName, text: decoder.decode(content) });
+    }
+
+    for (const { name, csv } of groupCSVFiles(files)) {
       if (workbook.#spreadsheets.length >= MAX_SPREADSHEETS) {
         break;
       }
 
-      workbook
-        .addSpreadsheet(workbook.getUniqueSpreadsheetName(fileName.replace(/\.csv$/i, '')))
-        .edit(edit => edit.loadCSV(decoder.decode(content)));
+      workbook.addSpreadsheet(workbook.getUniqueSpreadsheetName(name)).edit(edit => edit.loadCSV(csv));
     }
 
     return workbook;
