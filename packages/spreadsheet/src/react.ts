@@ -7,6 +7,7 @@ type SpreadsheetAppHTMLProps = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HT
 };
 
 declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace JSX {
     interface IntrinsicElements {
       'spreadsheet-app': SpreadsheetAppHTMLProps;
