@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "spreadsheet": "../static/js/index.mjs",
+          "valibot": "https://esm.sh/valibot@1.5.0"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <script type="module">
+      import 'spreadsheet';
+    </script>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const { spreadsheet } = document.getElementById('spreadsheet');
+      const text = 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW';
+
+      // GIVEN: A1 is plain, A2 is bold, A3 is italic, A4 is bold and italic, all with the same long text.
+      spreadsheet.edit(edit => {
+        edit.setValues(0, 0, [[text], [text], [text], [text]]);
+        edit.setFormattings(0, 0, [[{}], [{ bold: true }], [{ italic: true }], [{ bold: true, italic: true }]]);
+      });
+
+      const cells = ['a1', 'a2', 'a3', 'a4'].map(ref => document.querySelector(`.grid__cell-ref--${ref}`));
+
+      // THEN: Content should overflow the cells.
+      await waitFor(() => cells.forEach(cell => expect(cell.scrollWidth).toBeGreaterThan(cell.clientWidth)));
+
+      // THEN: Should match snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      // WHEN: Double-click on the right border of column header A.
+      const { bottom, right, top } = document
+        .querySelector('.grid__column-header:nth-child(2)')
+        .getBoundingClientRect();
+      const x = Math.round(right) - 1;
+      const y = Math.round((top + bottom) / 2);
+
+      await stub.inputPerformActions([
+        {
+          id: 'mouse',
+          type: 'pointer',
+          parameters: { pointerType: 'mouse' },
+          actions: [
+            { type: 'pointerMove', x, y },
+            { type: 'pointerDown', button: 0 },
+            { type: 'pointerUp', button: 0 },
+            { type: 'pointerDown', button: 0 },
+            { type: 'pointerUp', button: 0 }
+          ]
+        }
+      ]);
+
+      // THEN: Content of all cells should fit, including bold and italic.
+      await waitFor(() => cells.forEach(cell => expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth)));
+
+      // THEN: Should match snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>

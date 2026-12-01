@@ -883,7 +883,14 @@ class SpreadsheetApp extends HTMLElement {
       return this.#getColumnWidth(column);
     }
 
-    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    // The sample cell may carry its own bold/italic formatting, use the unformatted font as the base.
+    const baseFontStyle = sample.classList.contains('grid__cell--italic') ? 'normal' : style.fontStyle;
+    const baseFontWeight = sample.classList.contains('grid__cell--bold') ? 'normal' : style.fontWeight;
+    const setFont = (bold: boolean, italic: boolean) => {
+      context.font = `${italic ? 'italic' : baseFontStyle} ${bold ? 'bold' : baseFontWeight} ${style.fontSize} ${style.fontFamily}`;
+    };
+
+    setFont(false, false);
 
     let width = context.measureText(getColumnName(column)).width;
 
@@ -899,8 +906,8 @@ class SpreadsheetApp extends HTMLElement {
       }
 
       const value = merge ? this.#spreadsheet.getValue(merge.x, row) : values[row]![0];
-      const format = (merge ? this.#spreadsheet.getFormattings(merge.x, row, 1, 1)[0]![0] : formattings[row]![0])!
-        .format;
+      const formatting = (merge ? this.#spreadsheet.getFormattings(merge.x, row, 1, 1)[0]![0] : formattings[row]![0])!;
+      const { format } = formatting;
       let otherColumnsWidth = 0;
 
       if (merge) {
@@ -919,6 +926,8 @@ class SpreadsheetApp extends HTMLElement {
             : formatted;
 
       if (text) {
+        setFont(!!formatting.bold, !!formatting.italic);
+
         for (const line of text.split('\n')) {
           width = Math.max(width, context.measureText(line).width - otherColumnsWidth);
         }
@@ -1825,12 +1834,12 @@ class SpreadsheetApp extends HTMLElement {
   }
 
   /**
-   * Returns the columns to resize when resizing a column: all selected columns if the column is part of a whole-column selection, otherwise only the column.
+   * Returns the columns to resize when resizing a column: all columns spanned by the selection if the column is part of it, otherwise only the column.
    */
   #columnsToResize(column: number): number[] {
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, right } = this.#spreadsheet.selection.range;
 
-    if (top === 0 && bottom === this.#rowCount - 1 && column >= left && column <= right) {
+    if (column >= left && column <= right) {
       return Array.from({ length: right - left + 1 }, (_, index) => left + index);
     }
 
