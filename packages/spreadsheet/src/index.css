@@ -165,6 +165,19 @@ spreadsheet-app *::after {
 }
 
 /*
+ * Text in merged cells spanning multiple rows breaks into lines (also inside long words), up to one line per row, and ends
+ * with an ellipsis if still overflowing. Numbers and booleans stay in a single line.
+ */
+.grid__cell--tall[data-type='string'] {
+  -webkit-box-orient: vertical;
+  -webkit-box-pack: center;
+  -webkit-line-clamp: var(--grid-cell-line-count);
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/*
  * Fluorescent marker: the background of an inline box spans the font ascent to descent, so the lower half starts at the
  * center of the font and ends below the baseline. Padding extends it sideways, negative margin keeps the text in place.
  */
