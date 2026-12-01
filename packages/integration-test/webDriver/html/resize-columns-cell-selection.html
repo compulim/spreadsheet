@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "spreadsheet": "../static/js/index.mjs",
+          "valibot": "https://esm.sh/valibot@1.5.0"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <script type="module">
+      import 'spreadsheet';
+    </script>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const element = document.getElementById('spreadsheet');
+
+      // GIVEN: All columns are of the same width.
+      const initialWidth = element.spreadsheet.getColumnWidth(0);
+
+      // WHEN: Focus on the B2 cell.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--b2'));
+
+      // WHEN: Press Shift+ArrowRight to select B2..C2 (cells, not whole columns).
+      // The keystrokes are from https://www.w3.org/TR/webdriver1/#keyboard-actions.
+      // Use modifier \uF000 to hold a key, \uF001 to release a key.
+      await stub.EXPERIMENTAL_type('\uF000\uE008\uE014\uF001\uE008');
+
+      // THEN: Should select B2..C2.
+      await waitFor(() =>
+        expect(element.spreadsheet.selection).toEqual(
+          expect.objectContaining({ range: { left: 1, top: 1, right: 2, bottom: 1 } })
+        )
+      );
+
+      // WHEN: Drag the right border of the column B header to the right by 50 pixels.
+      const headerRect = document.querySelector('.grid__column-header[data-column="1"]').getBoundingClientRect();
+      const x = Math.round(headerRect.right);
+      const y = Math.round(headerRect.top + headerRect.height / 2);
+
+      await stub.inputPerformActions([
+        {
+          type: 'pointer',
+          id: 'mouse',
+          parameters: { pointerType: 'mouse' },
+          actions: [
+            { type: 'pointerMove', x, y },
+            { type: 'pointerDown', button: 0 },
+            { type: 'pointerMove', x: x + 25, y },
+            { type: 'pointerMove', x: x + 50, y },
+            { type: 'pointerUp', button: 0 }
+          ]
+        }
+      ]);
+
+      // THEN: Should resize both column B and C.
+      await waitFor(() => expect(element.spreadsheet.getColumnWidth(1)).toBe(initialWidth + 50));
+      expect(element.spreadsheet.getColumnWidth(2)).toBe(initialWidth + 50);
+
+      // THEN: Should not resize column A and D.
+      expect(element.spreadsheet.getColumnWidth(0)).toBe(initialWidth);
+      expect(element.spreadsheet.getColumnWidth(3)).toBe(initialWidth);
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>
