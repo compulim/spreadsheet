@@ -27,7 +27,6 @@ export {
   type SpreadsheetEdit,
   type SpreadsheetJSON,
   type SpreadsheetRedo,
-  type SpreadsheetTransaction,
   type SpreadsheetUndo,
   type ToCSVInit
 } from './Spreadsheet.ts';
