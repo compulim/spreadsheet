@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pages: the "Lock" toggle is renamed to "Freeze panes", and frozen cells are protected by calling `preventDefault()` on the `change` event, which also cancels formatting, borders, and undo/redo of frozen cells
 - `toCSV({ multiple: true })` serializes into multiple CSV files (`{ values, formattings, borders, allowedValues }`) of the same dimension: formattings as JSON (e.g. `{"bold":true,"italic":true}`), borders as `top` and/or `left` separated by a space (e.g. `top left`, right and bottom borders are the left and top borders of the neighboring cells) and allowed values as a JSON array (e.g. `["","abc",123,true]`); `Spreadsheet.fromCSV()` and `edit.loadCSV()` accept the same object
 - Pages: "Save sheet" and "Save workbook" toolbar menus can save in "multiple CSV files" format (`<sheet>.csv`, `<sheet>.formattings.csv`, `<sheet>.borders.csv` and `<sheet>.allowedValues.csv` in a ZIP file), which can be opened back as a workbook
+- `toCSV({ multiple: true })` also serializes merged cells into the `merges` file of the same dimension: the top-left cell is `<width>x<height>` (e.g. `2x2` for A1:B2) and other cells of the merged cell are `-`; `edit.loadCSV()` throws if merged cells are invalid or overlap with each other
+- `edit.loadCSV()`, `edit.loadJSON()`, `Spreadsheet.fromCSV()` and `Spreadsheet.fromJSON()` clear values (and formattings) of hidden cells, i.e. cells of merged cells other than the top-left cell
+- Pages: "multiple CSV files" format also saves and loads `<sheet>.merges.csv`
 - `<spreadsheet-app>` accent color (active cell, selected range, selected headers, editor, and highlighted dropdown option) is configurable via the `--spreadsheet-accent-color` CSS custom property, defaults to `#0b57d0`
 - `Spreadsheet#getUsedSize()` returns the size of the used area, from A1 to the last row and the last column with a value
 

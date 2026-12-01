@@ -129,7 +129,7 @@ function Toolbar({
                 { label: 'As CSV file (values only)', onClick: () => actions.saveCSV(false) },
                 {
                   label:
-                    'As multiple CSV files (values, formattings, borders, allowed values and column widths) in a ZIP file',
+                    'As multiple CSV files (values, formattings, borders, merged cells, allowed values and column widths) in a ZIP file',
                   onClick: () => actions.saveCSV(true)
                 }
               ]}
@@ -143,7 +143,7 @@ function Toolbar({
                 { label: 'As CSV files (values only) in a ZIP file', onClick: () => actions.saveZip(false) },
                 {
                   label:
-                    'As multiple CSV files (values, formattings, borders, allowed values and column widths) in a ZIP file',
+                    'As multiple CSV files (values, formattings, borders, merged cells, allowed values and column widths) in a ZIP file',
                   onClick: () => actions.saveZip(true)
                 }
               ]}

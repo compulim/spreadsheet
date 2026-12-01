@@ -483,6 +483,7 @@ describe('Workbook', () => {
       edit.setFormattings(0, 0, [[{ bold: true, italic: true }]]);
       edit.setBorder(1, 0, 1, 1, new Set(['top', 'left']));
       edit.setAllowedValues(1, 0, ['', 'b', 123, true]);
+      edit.mergeCells(0, 1, 2, 1);
     });
     first.setColumnWidth(2, 50);
 
@@ -495,18 +496,21 @@ describe('Workbook', () => {
       'First.csv',
       'First.formattings.csv',
       'First.borders.csv',
+      'First.merges.csv',
       'First.allowedValues.csv',
       'First.columnWidths.csv',
       'Empty.csv',
       'Empty.formattings.csv',
       'Empty.borders.csv',
+      'Empty.merges.csv',
       'Empty.allowedValues.csv',
       'Empty.columnWidths.csv'
     ]);
-    assert.equal(entries['First.csv'], '\ufeffa,b,\r\n');
-    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}",,\r\n');
-    assert.equal(entries['First.borders.csv'], '\ufeff,top left,\r\n');
-    assert.equal(entries['First.allowedValues.csv'], '\ufeff,"["""",""b"",123,true]",\r\n');
+    assert.equal(entries['First.csv'], '\ufeffa,b,\r\n,,\r\n');
+    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}",,\r\n,,\r\n');
+    assert.equal(entries['First.borders.csv'], '\ufeff,top left,\r\n,,\r\n');
+    assert.equal(entries['First.merges.csv'], '\ufeff,,\r\n2x1,-,\r\n');
+    assert.equal(entries['First.allowedValues.csv'], '\ufeff,"["""",""b"",123,true]",\r\n,,\r\n');
     assert.equal(entries['First.columnWidths.csv'], '\ufeff100,100,50\r\n');
 
     const loaded = await Workbook.fromZip(zip);
@@ -517,6 +521,7 @@ describe('Workbook', () => {
     );
     assert.deepEqual(loaded.spreadsheets[0].toCSV({ multiple: true }), first.toCSV({ multiple: true }));
     assert.equal(loaded.spreadsheets[0].getColumnWidth(2), 50);
+    assert.deepEqual(loaded.spreadsheets[0].getMerges(), [{ x: 0, y: 1, width: 2, height: 1 }]);
     assert.equal(loaded.spreadsheets[1].toCSV(), '');
   });
 

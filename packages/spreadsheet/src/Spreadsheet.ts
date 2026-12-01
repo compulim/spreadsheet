@@ -232,8 +232,8 @@ type SpreadsheetEdit = {
 
 /**
  * Multiple CSV files of a spreadsheet, as returned by `toCSV({ multiple: true })`. Every file starts at A1 and has the
- * same number of columns, which covers every cell with a value, formatting, border or allowed values, and every column
- * with a non-default width. Every file is empty (`''`) if there is nothing to save.
+ * same number of columns, which covers every cell with a value, formatting, border, merged cell or allowed values, and
+ * every column with a non-default width. Every file is empty (`''`) if there is nothing to save.
  *
  * - `values`: cell values.
  * - `formattings`: formatting of each cell as JSON, with only properties which are set, e.g.
@@ -241,6 +241,8 @@ type SpreadsheetEdit = {
  * - `borders`: top and left borders of each cell, separated by a space, e.g. `top left`, `top` or `left`. The right and
  *   bottom borders are not saved, as they are the left border of the cell on the right, and the top border of the cell
  *   below.
+ * - `merges`: merged cells, the top-left cell is the size of the merged cell as `<width>x<height>`, e.g. `2x2` for
+ *   A1:B2, and other cells of the merged cell are a single hyphen `-`. Merged cells must not overlap.
  * - `allowedValues`: allowed values of each cell as a JSON array, e.g. `["abc",123,true]`, or `["","abc"]` if the
  *   cell can be empty.
  * - `columnWidths`: a single row with the width of each column in pixels, e.g. `100,120.5,100`. It covers every column
@@ -250,6 +252,7 @@ type SpreadsheetCSVFiles = {
   values: string;
   formattings: string;
   borders: string;
+  merges: string;
   allowedValues: string;
   columnWidths: string;
 };
@@ -259,7 +262,7 @@ type SpreadsheetCSVFilesInput = Readonly<Pick<SpreadsheetCSVFiles, 'values'>> &
 type ToCSVInit = { multiple?: boolean | undefined };
 
 const BORDER_SIDES = ['top', 'left'] as const;
-const CSV_FILE_NAMES = ['values', 'formattings', 'borders', 'allowedValues', 'columnWidths'] as const;
+const CSV_FILE_NAMES = ['values', 'formattings', 'borders', 'merges', 'allowedValues', 'columnWidths'] as const;
 
 const NUMBER_FORMATS = ['currency', 'date', 'datetime', 'duration', 'percent'] as const;
 
@@ -1353,8 +1356,8 @@ class Spreadsheet extends EventTarget {
   /**
    * Serializes the values of the spreadsheet into CSV.
    *
-   * With `{ multiple: true }`, serializes into multiple CSV files: values, formattings, borders, allowed values and
-   * column widths (see `SpreadsheetCSVFiles`). Merged cells are not included.
+   * With `{ multiple: true }`, serializes into multiple CSV files: values, formattings, borders, merged cells, allowed
+   * values and column widths (see `SpreadsheetCSVFiles`).
    */
   toCSV(init?: { multiple?: false | undefined }): string;
   toCSV(init: { multiple: true }): SpreadsheetCSVFiles;
@@ -1367,8 +1370,8 @@ class Spreadsheet extends EventTarget {
       return values;
     }
 
-    // All files have the same number of columns, covering every cell with a value, formatting, border or allowed values,
-    // and every column with a non-default width.
+    // All files have the same number of columns, covering every cell with a value, formatting, border, merged cell or
+    // allowed values, and every column with a non-default width.
     let csvWidth = width;
     let csvHeight = height;
 
@@ -1377,6 +1380,20 @@ class Spreadsheet extends EventTarget {
         csvWidth = Math.max(csvWidth, (key % this.columnCount) + 1);
         csvHeight = Math.max(csvHeight, Math.floor(key / this.columnCount) + 1);
       }
+    }
+
+    // Text of every cell of merged cells: `<width>x<height>` for the top-left cell and `-` for other cells.
+    const mergeTexts = new Map<number, string>();
+
+    for (const { x, y, width, height } of this.getMerges()) {
+      for (let row = y; row < y + height; row++) {
+        for (let column = x; column < x + width; column++) {
+          mergeTexts.set(row * this.columnCount + column, row === y && column === x ? `${width}x${height}` : '-');
+        }
+      }
+
+      csvWidth = Math.max(csvWidth, x + width);
+      csvHeight = Math.max(csvHeight, y + height);
     }
 
     this.#columnWidths.forEach(
@@ -1415,6 +1432,7 @@ class Spreadsheet extends EventTarget {
 
         return border ? BORDER_SIDES.filter(side => border[side]).join(' ') : '';
       }),
+      merges: stringify((x, y) => mergeTexts.get(y * this.columnCount + x) ?? ''),
       allowedValues: stringify((x, y) => {
         const allowedValues = this.#allowedValues.get(y * this.columnCount + x);
 
@@ -1439,9 +1457,11 @@ class Spreadsheet extends EventTarget {
    * Loads values from CSV, or multiple CSV files, into this spreadsheet. The `change` event of the transaction has
    * `load` set to `true`, as loading is not meant to be undoable. Cells outside of this spreadsheet are ignored.
    *
-   * Values are loaded first, so formattings of empty cells are ignored. Borders and allowed values are only added, and
-   * the values of cells are kept as-is, even if not one of the allowed values. Column widths, if any, must be a single
-   * row of non-negative numbers, are set after the content is loaded and are not rolled back.
+   * Values are loaded first, so formattings of empty cells are ignored. Borders, merged cells and allowed values are only
+   * added, and the values of cells are kept as-is, even if not one of the allowed values. Values of hidden cells (cells
+   * of merged cells other than the top-left cell) are cleared. Merged cells must not overlap with each other, nor with
+   * merged cells already in this spreadsheet, and must be inside of this spreadsheet. Column widths, if any, must be a
+   * single row of non-negative numbers, are set after the content is loaded and are not rolled back.
    */
   #loadCSV(textOrFiles: string | SpreadsheetCSVFilesInput): void {
     const files: SpreadsheetCSVFilesInput = typeof textOrFiles === 'string' ? { values: textOrFiles } : textOrFiles;
@@ -1501,13 +1521,109 @@ class Spreadsheet extends EventTarget {
       }
     });
 
+    this.#loadCSVMerges(files.merges);
+
     this.#forEachCSVCell(files.allowedValues, 'allowed values', (x, y, text) =>
       this.#setAllowedValues(x, y, JSON.parse(text))
     );
 
+    this.#clearHiddenCells();
+
     (this.#transaction as { load: boolean }).load = true;
 
     columnWidths.slice(0, this.columnCount).forEach((width, x) => this.setColumnWidth(x, width));
+  }
+
+  /**
+   * Clears values (and formattings) of hidden cells, i.e. cells of merged cells other than the top-left cell.
+   */
+  #clearHiddenCells(): void {
+    for (const { x, y, width, height } of this.getMerges()) {
+      this.#setValues(x, y, width, height, (value, column, row) => (column === x && row === y ? value : ''));
+    }
+  }
+
+  /**
+   * Loads merged cells from CSV: the top-left cell is `<width>x<height>` and other cells of the merged cell are `-`.
+   * Throws `TypeError` if a merged cell is invalid, overlaps with another merged cell, or if a `-` cell is not part of
+   * exactly one merged cell. Cells outside of the spreadsheet are ignored.
+   */
+  #loadCSVMerges(text: string | undefined): void {
+    const merges: CellMerge[] = [];
+    /** Name of the top-left cell of the merged cell covering a cell, keyed by `y * columnCount + x`. */
+    const owners = new Map<number, string>();
+    const hyphens = new Set<number>();
+
+    this.#forEachCSVCell(text, 'merged cell', (x, y, cellText) => {
+      if (cellText === '-') {
+        hyphens.add(y * this.columnCount + x);
+
+        return;
+      }
+
+      const match = /^(\d+)x(\d+)$/u.exec(cellText);
+      const width = match ? +match[1]! : 0;
+      const height = match ? +match[2]! : 0;
+
+      if (!(width >= 1 && height >= 1 && Number.isSafeInteger(width) && Number.isSafeInteger(height))) {
+        throw new TypeError(
+          `Merged cell must be "<width>x<height>" with positive integers (e.g. "2x2") or "-", got "${cellText}".`
+        );
+      } else if (x + width > this.columnCount || y + height > this.rowCount) {
+        throw new TypeError(`Merged cell "${cellText}" must be inside of the spreadsheet.`);
+      }
+
+      for (let row = y; row < y + height; row++) {
+        for (let column = x; column < x + width; column++) {
+          const key = row * this.columnCount + column;
+          const owner = owners.get(key);
+
+          if (owner) {
+            throw new TypeError(
+              `Merged cells must not overlap, ${getColumnName(column)}${row + 1} is also part of the merged cell at ${owner}.`
+            );
+          }
+
+          owners.set(key, `${getColumnName(x)}${y + 1}`);
+        }
+      }
+
+      merges.push({ x, y, width, height });
+    });
+
+    // Every cell of a merged cell, except the top-left cell, must be "-", and every "-" must be part of a merged cell.
+
+    for (const { x, y, width, height } of merges) {
+      for (let row = y; row < y + height; row++) {
+        for (let column = x; column < x + width; column++) {
+          const key = row * this.columnCount + column;
+
+          if ((column !== x || row !== y) && !hyphens.delete(key)) {
+            throw new TypeError(
+              `Invalid merged cell at ${getColumnName(column)}${row + 1}: Cell must be "-" as it is part of the merged cell at ${getColumnName(x)}${y + 1}.`
+            );
+          }
+        }
+      }
+    }
+
+    const [strayHyphen] = hyphens;
+
+    if (strayHyphen !== undefined) {
+      throw new TypeError(
+        `Invalid merged cell at ${getColumnName(strayHyphen % this.columnCount)}${Math.floor(strayHyphen / this.columnCount) + 1}: "-" must be part of a merged cell.`
+      );
+    }
+
+    for (const { x, y, width, height } of merges) {
+      try {
+        this.#setMerge(x, y, { width, height });
+      } catch (error) {
+        throw new TypeError(`Invalid merged cell at ${getColumnName(x)}${y + 1}: ${(error as Error).message}`, {
+          cause: error
+        });
+      }
+    }
   }
 
   /**
@@ -1591,7 +1707,8 @@ class Spreadsheet extends EventTarget {
   /**
    * Replaces the content of this spreadsheet with an object returned by `toJSON()`. Cells outside of this spreadsheet
    * throw. The `change` event of the transaction has `load` set to `true`, as loading is not meant to be undoable.
-   * Column widths are set after the content is loaded and are not rolled back.
+   * Values of hidden cells (cells of merged cells other than the top-left cell) are cleared. Column widths are set after
+   * the content is loaded and are not rolled back.
    */
   #loadJSON(json: unknown): void {
     const { allowedValues = [], cells, borders, merges, columnWidths } = parseSpreadsheetJSON(json);
@@ -1635,6 +1752,8 @@ class Spreadsheet extends EventTarget {
     for (const { x, y, values } of allowedValues) {
       this.#setAllowedValues(x, y, values);
     }
+
+    this.#clearHiddenCells();
 
     (this.#transaction as { load: boolean }).load = true;
 

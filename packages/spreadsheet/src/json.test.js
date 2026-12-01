@@ -60,6 +60,26 @@ test('loadJSON replaces existing content', () => {
   assert.deepEqual(spreadsheet.toJSON(), createSpreadsheet().toJSON());
 });
 
+test('loadJSON clears values of hidden cells', () => {
+  const json = createSpreadsheet().toJSON();
+
+  json.cells.push(
+    { x: 4, y: 4, value: 'top-left' },
+    { x: 5, y: 4, value: 'hidden', formatting: { bold: true } },
+    { x: 4, y: 6, value: 1 }
+  );
+
+  const spreadsheet = Spreadsheet.fromJSON(json);
+
+  assert.deepEqual(spreadsheet.getValues(4, 4, 2, 3), [
+    ['top-left', ''],
+    ['', ''],
+    ['', '']
+  ]);
+  assert.equal(spreadsheet.getFormattings(5, 4, 1, 1)[0][0].bold, false);
+  assert.equal(spreadsheet.toJSON().cells.length, createSpreadsheet().toJSON().cells.length + 1);
+});
+
 test('invalid JSON throws and rolls back', () => {
   const spreadsheet = createSpreadsheet();
   const before = spreadsheet.toJSON();
