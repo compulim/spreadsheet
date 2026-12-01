@@ -76,7 +76,7 @@
       await stub.EXPERIMENTAL_type('\uE032');
       await waitFor(() => expect(editor.hidden).toBe(false));
 
-      // THEN: Should show the content in the first row of the merged cell, should match the third snapshot.
+      // THEN: Should show the content vertically centered in the merged cell, should match the third snapshot.
       await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
 
       console.log('🆗');

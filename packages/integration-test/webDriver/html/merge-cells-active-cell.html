@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="importmap">
+      {
+        "imports": {
+          "@onting/browser": "https://cdn.jsdelivr.net/npm/@onting/browser@0.1.1-main.202610280828.b09109b/static/index.js",
+          "@onting/stub": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/index.js",
+          "@onting/stub/": "https://cdn.jsdelivr.net/npm/@onting/stub@0.1.0-main.202610280824.1079aca/dist/",
+          "@testduet/wait-for": "https://esm.sh/@testduet/wait-for",
+          "expect": "https://esm.sh/expect?standalone",
+          "spreadsheet": "../static/js/index.mjs",
+          "valibot": "https://esm.sh/valibot@1.5.0"
+        }
+      }
+    </script>
+    <link href="../css/styles.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body>
+    <script type="module">
+      import 'spreadsheet';
+    </script>
+    <spreadsheet-app id="spreadsheet"></spreadsheet-app>
+    <script type="module">
+      import { getStub } from '@onting/browser';
+      import { createExpectMatcher } from '@onting/stub/expectMatcher.js';
+      import { waitFor } from '@testduet/wait-for';
+      import expect from 'expect';
+
+      const stub = await getStub();
+
+      // TODO: Should move `createExpectMatcher` to `@onting/stub`.
+      expect.extend(createExpectMatcher(stub));
+
+      const element = document.getElementById('spreadsheet');
+      const activeOverlay = document.querySelector('.grid__active');
+      const rangeOverlay = document.querySelector('.grid__range');
+
+      // WHEN: Focus on the A1 cell.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--a1'));
+
+      // WHEN: Type "abc" and press Enter.
+      // The keystrokes are from https://www.w3.org/TR/webdriver1/#keyboard-actions.
+      await stub.EXPERIMENTAL_type('abc\uE007');
+      await waitFor(() => expect(element.spreadsheet.getValue(0, 0)).toBe('abc'));
+
+      // WHEN: Focus on the A1 cell and press Shift+ArrowDown.
+      // Use modifier \uF000 to hold a key, \uF001 to release a key.
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--a1'));
+      await stub.EXPERIMENTAL_type('\uF000\uE008\uE015\uF001\uE008');
+
+      // THEN: Should select A1..A2.
+      await waitFor(() =>
+        expect(element.spreadsheet.selection).toEqual(
+          expect.objectContaining({
+            activeCell: { column: 0, row: 0 },
+            range: { left: 0, top: 0, right: 0, bottom: 1 }
+          })
+        )
+      );
+
+      // WHEN: Merge cell A1..A2.
+      element.spreadsheet.edit(edit => edit.mergeCells(0, 0, 1, 2));
+
+      // THEN: The active cell should cover the merged cell A1..A2.
+      await waitFor(() => {
+        const activeRect = activeOverlay.getBoundingClientRect();
+        const cellRect = document.querySelector('.grid__cell-ref--a1').getBoundingClientRect();
+
+        expect({
+          height: activeRect.height,
+          left: activeRect.left,
+          top: activeRect.top,
+          width: activeRect.width
+        }).toEqual({ height: cellRect.height, left: cellRect.left, top: cellRect.top, width: cellRect.width });
+      });
+
+      // THEN: Should hide the range, as it is the same as the active cell.
+      await waitFor(() => expect(rangeOverlay.hidden).toBe(true));
+
+      // THEN: Should match snapshot.
+      await expect(stub.browsingContextCaptureScreenshot()).resolves.toMatchImageSnapshot();
+
+      console.log('🆗');
+    </script>
+  </body>
+</html>
