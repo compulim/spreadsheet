@@ -686,29 +686,27 @@ class Spreadsheet extends EventTarget {
 
   /** Selects the cells changed by an undo or redo. */
   #selectChangedCells(changes: readonly CellChange[]): void {
-    const cells: CellPosition[] = [];
+    // Not spreading into `Math.min()`/`Math.max()`, which overflows the call stack with many changes.
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
 
     for (const change of changes) {
-      if (change.type === 'merge') {
+      if (change.type !== 'border') {
         // All cells of a merged cell are involved, not only the cells with content.
-        const { width, height } = (change.merge || change.previousMerge)!;
+        const { width, height } =
+          change.type === 'merge' ? (change.merge || change.previousMerge)! : { width: 1, height: 1 };
 
-        cells.push({ column: change.x, row: change.y }, { column: change.x + width - 1, row: change.y + height - 1 });
-      } else if (change.type !== 'border') {
-        cells.push({ column: change.x, row: change.y });
+        left = Math.min(left, change.x);
+        top = Math.min(top, change.y);
+        right = Math.max(right, change.x + width - 1);
+        bottom = Math.max(bottom, change.y + height - 1);
       }
     }
 
-    if (cells.length) {
-      const columns = cells.map(({ column }) => column);
-      const rows = cells.map(({ row }) => row);
-      const left = Math.min(...columns);
-      const top = Math.min(...rows);
-
-      this.selection = new SpreadsheetSelection(
-        { column: left, row: top },
-        { left, top, right: Math.max(...columns), bottom: Math.max(...rows) }
-      );
+    if (left !== Infinity) {
+      this.selection = new SpreadsheetSelection({ column: left, row: top }, { left, top, right, bottom });
     }
   }
 
@@ -1929,7 +1927,10 @@ class Spreadsheet extends EventTarget {
 
     if (transaction) {
       // Same array as `event.changes`, listeners called after will see the added changes, listeners called before will not.
-      changes.push(...transaction.changes);
+      // Not `push(...changes)`, which overflows the call stack with many changes.
+      for (const change of transaction.changes) {
+        changes.push(change);
+      }
 
       transaction.load && ((event as { load: boolean }).load = true);
     }

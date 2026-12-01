@@ -327,3 +327,44 @@ test('change event is not dispatched', () => {
 
   assert.equal(count, 0);
 });
+
+test('undo and redo of a full-sheet edit do not fail', () => {
+  const spreadsheet = new Spreadsheet();
+  const { columnCount, rowCount } = spreadsheet;
+  const inputTypes = [];
+
+  spreadsheet.edit(edit => edit.setValues(0, 0, columnCount, rowCount, () => 'x'));
+  spreadsheet.addEventListener('input', ({ inputType }) => inputTypes.push(inputType));
+
+  assert.equal(spreadsheet.undo(), true);
+  assert.equal(spreadsheet.getValue(columnCount - 1, rowCount - 1), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(spreadsheet.selection.range)), {
+    left: 0,
+    top: 0,
+    right: columnCount - 1,
+    bottom: rowCount - 1
+  });
+
+  assert.equal(spreadsheet.redo(), true);
+  assert.equal(spreadsheet.getValue(columnCount - 1, rowCount - 1), 'x');
+  assert.deepEqual(inputTypes, ['historyUndo', 'historyRedo']);
+});
+
+test('edit() in beforeinput can join a full-sheet edit', () => {
+  const spreadsheet = new Spreadsheet();
+  const { columnCount, rowCount } = spreadsheet;
+
+  spreadsheet.addEventListener(
+    'beforeinput',
+    event =>
+      event.inputType === 'edit' &&
+      event.changes.length === 1 &&
+      spreadsheet.edit(edit => edit.setValues(0, 0, columnCount, rowCount, () => 'y'))
+  );
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['x']]));
+
+  assert.equal(spreadsheet.getValue(columnCount - 1, rowCount - 1), 'y');
+  assert.equal(spreadsheet.undo(), true);
+  assert.equal(spreadsheet.getValue(columnCount - 1, rowCount - 1), undefined);
+  assert.equal(spreadsheet.canUndo, false);
+});
