@@ -438,7 +438,9 @@ class SpreadsheetApp extends HTMLElement {
       }
     }
 
-    this.#updateDropdown();
+    // The active cell covers its whole merged cell. Merging the selected range does not change the selection, so the
+    // active cell is not updated by `selectionchange`.
+    changes.some(({ type }) => type === 'merge') ? this.#updateSelection() : this.#updateDropdown();
     this.#scheduleRender();
   };
 
@@ -999,6 +1001,7 @@ class SpreadsheetApp extends HTMLElement {
       const covered = !!merge && row !== Math.max(merge.y, firstRenderedRow);
       const width = `${merge ? this.#columnOffset(lastColumn + 1) - this.#columnOffset(column) : this.#getColumnWidth(column)}px`;
       const height = merge && merge.height > 1 && !covered ? `${merge.height * this.#rowHeight}px` : '';
+      const lineCount = height ? `${merge!.height}` : '';
       const top = merge && row > merge.y && !covered ? `${(merge.y - row) * this.#rowHeight}px` : '';
 
       const refClassName = `grid__cell-ref--${getColumnName(column).toLowerCase()}${row + 1}`;
@@ -1025,6 +1028,15 @@ class SpreadsheetApp extends HTMLElement {
       if (cell.style.height !== height) {
         cell.style.height = height;
       }
+
+      // Text in a tall merged cell is clamped to one line per row.
+      if (cell.style.getPropertyValue('--grid-cell-line-count') !== lineCount) {
+        lineCount
+          ? cell.style.setProperty('--grid-cell-line-count', lineCount)
+          : cell.style.removeProperty('--grid-cell-line-count');
+      }
+
+      cell.classList.toggle('grid__cell--tall', !!height);
 
       if (cell.style.top !== top) {
         cell.style.top = top;
