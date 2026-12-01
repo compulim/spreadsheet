@@ -4,7 +4,8 @@ import overrideConfig from './tsup.config.override.ts';
 const baseConfig: Options = {
   dts: true,
   entry: {
-    index: './src/index.ts'
+    index: './src/index.ts',
+    react: './src/react.ts'
   },
   sourcemap: true
 };
