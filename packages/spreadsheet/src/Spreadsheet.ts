@@ -1458,10 +1458,10 @@ class Spreadsheet extends EventTarget {
    * `load` set to `true`, as loading is not meant to be undoable. Cells outside of this spreadsheet are ignored.
    *
    * Values are loaded first, so formattings of empty cells are ignored. Borders, merged cells and allowed values are only
-   * added, and the values of cells are kept as-is, even if not one of the allowed values. Merged cells must not overlap
-   * with each other, nor with merged cells already in this spreadsheet, and must be inside of this spreadsheet. Column
-   * widths, if any, must be a single row of non-negative numbers, are set after the content is loaded and are not rolled
-   * back.
+   * added, and the values of cells are kept as-is, even if not one of the allowed values. Values of hidden cells (cells
+   * of merged cells other than the top-left cell) are cleared. Merged cells must not overlap with each other, nor with
+   * merged cells already in this spreadsheet, and must be inside of this spreadsheet. Column widths, if any, must be a
+   * single row of non-negative numbers, are set after the content is loaded and are not rolled back.
    */
   #loadCSV(textOrFiles: string | SpreadsheetCSVFilesInput): void {
     const files: SpreadsheetCSVFilesInput = typeof textOrFiles === 'string' ? { values: textOrFiles } : textOrFiles;
@@ -1527,9 +1527,20 @@ class Spreadsheet extends EventTarget {
       this.#setAllowedValues(x, y, JSON.parse(text))
     );
 
+    this.#clearHiddenCells();
+
     (this.#transaction as { load: boolean }).load = true;
 
     columnWidths.slice(0, this.columnCount).forEach((width, x) => this.setColumnWidth(x, width));
+  }
+
+  /**
+   * Clears values (and formattings) of hidden cells, i.e. cells of merged cells other than the top-left cell.
+   */
+  #clearHiddenCells(): void {
+    for (const { x, y, width, height } of this.getMerges()) {
+      this.#setValues(x, y, width, height, (value, column, row) => (column === x && row === y ? value : ''));
+    }
   }
 
   /**
@@ -1696,7 +1707,8 @@ class Spreadsheet extends EventTarget {
   /**
    * Replaces the content of this spreadsheet with an object returned by `toJSON()`. Cells outside of this spreadsheet
    * throw. The `change` event of the transaction has `load` set to `true`, as loading is not meant to be undoable.
-   * Column widths are set after the content is loaded and are not rolled back.
+   * Values of hidden cells (cells of merged cells other than the top-left cell) are cleared. Column widths are set after
+   * the content is loaded and are not rolled back.
    */
   #loadJSON(json: unknown): void {
     const { allowedValues = [], cells, borders, merges, columnWidths } = parseSpreadsheetJSON(json);
@@ -1740,6 +1752,8 @@ class Spreadsheet extends EventTarget {
     for (const { x, y, values } of allowedValues) {
       this.#setAllowedValues(x, y, values);
     }
+
+    this.#clearHiddenCells();
 
     (this.#transaction as { load: boolean }).load = true;
 

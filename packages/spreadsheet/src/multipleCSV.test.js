@@ -301,6 +301,28 @@ test('loadCSV() with merged cells', () => {
   assert.deepEqual(spreadsheet.getValues(0, 0, 3, 1), [['a', '', 'b']]);
 });
 
+test('loadCSV() clears values of hidden cells', () => {
+  const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
+
+  spreadsheet.edit(edit => edit.mergeCells(3, 3, 2, 2));
+  spreadsheet.edit(edit =>
+    edit.loadCSV({
+      values: 'a,b,c\r\nd,e,f\r\n,,,,\r\n,,,x,y\r\n,,,z\r\n',
+      formattings: ',"{""bold"":true}"\r\n',
+      merges: '2x2,-\r\n-,-\r\n'
+    })
+  );
+
+  assert.deepEqual(spreadsheet.getValues(0, 0, 5, 5), [
+    ['a', '', 'c', '', ''],
+    ['', '', 'f', '', ''],
+    ['', '', '', '', ''],
+    ['', '', '', 'x', ''],
+    ['', '', '', '', '']
+  ]);
+  assert.equal(spreadsheet.getFormattings(1, 0, 1, 1)[0][0].bold, false);
+});
+
 test('loadCSV() with merged cells overlapping existing merged cells', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
 
