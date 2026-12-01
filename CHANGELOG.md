@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pages: "multiple CSV files" format also saves and loads `<sheet>.merges.csv`
 - `<spreadsheet-app>` accent color (active cell, selected range, selected headers, editor, and highlighted dropdown option) is configurable via the `--spreadsheet-accent-color` CSS custom property, defaults to `#0b57d0`
 - `Spreadsheet#getUsedSize()` returns the size of the used area, from A1 to the last row and the last column with a value
+- `edit(callback, { mergePreviousUndo: true })` merges the transaction with the previous one in the undo history, so `undo()` and `redo()` revert and re-apply them together
 
 ### Changed
 
@@ -40,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `SpreadsheetChangeEvent.undo`, call `preventDefault()` to cancel the transaction instead
+- `edit()` no longer returns an undo object (and `SpreadsheetUndo`/`SpreadsheetRedo` are no longer exported), use `Spreadsheet#undo()` and `Spreadsheet#redo()` instead
 
 ### Fixed
 

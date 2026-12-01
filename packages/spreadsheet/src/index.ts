@@ -26,8 +26,6 @@ export {
   type SpreadsheetCSVFilesInput,
   type SpreadsheetEdit,
   type SpreadsheetJSON,
-  type SpreadsheetRedo,
-  type SpreadsheetUndo,
   type ToCSVInit
 } from './Spreadsheet.ts';
 export { SpreadsheetApp } from './SpreadsheetApp.ts';

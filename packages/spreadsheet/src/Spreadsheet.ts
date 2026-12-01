@@ -416,9 +416,8 @@ function isSameSelection(
  * all of its changes are rolled back, the version is restored and nothing goes to the undo history, as if nothing had
  * happened. The same applies to the `change` event of an undo or redo.
  *
- * Every transaction with changes gives the spreadsheet a new `version` (a GUID). `edit()` returns an object to undo
- * the transaction, only callable while the spreadsheet is still at the version right after it. Undoing restores the
- * previous version and returns an object to redo, only callable while the spreadsheet is at that previous version.
+ * Every transaction with changes gives the spreadsheet a new `version` (a GUID). Undoing a transaction restores the
+ * version before it, and redoing restores the version after it.
  *
  * The spreadsheet also keeps an undo history of its transactions (`undo()`, `redo()`, `canUndo` and `canRedo`) and the
  * `selection`. The selection is not data: it is set directly, outside of `edit()`, and does not change the version.
@@ -459,7 +458,7 @@ class Spreadsheet extends EventTarget {
   /** Changes on every transaction with changes, restored by undo and redo. */
   #version: string = mathRandomString();
 
-  /** Changes and versions of undo objects returned by `edit()`, to merge them. */
+  /** Changes and versions of undo objects in the undo history, to merge them. */
   #undoTransactions: WeakMap<SpreadsheetUndo, { changes: CellChange[]; previousVersion: string; version: string }> =
     new WeakMap();
 
@@ -1776,22 +1775,18 @@ class Spreadsheet extends EventTarget {
    *
    * If the callback throws, all of its changes are rolled back, no event is dispatched, and the error is rethrown.
    * If a listener calls `preventDefault()` on the `change` event, all of its changes are rolled back (except column
-   * widths set by `loadJSON()`), the version is restored, it is not added to the undo history, and the returned `undo()`
-   * does nothing.
-   * Calling `edit()` inside a transaction joins it, the returned object cannot undo it separately, and `init` is ignored.
+   * widths set by `loadJSON()`), the version is restored and it is not added to the undo history.
+   * Calling `edit()` inside a transaction joins it, and `init` is ignored.
    *
    * With `init.mergePreviousUndo`, once the transaction is committed, it is merged with the previous transaction in the
    * undo history: `undo()` reverts both, and `redo()` re-applies both. Merged transactions can be merged again, e.g.
    * typing character by character. Nothing is merged if the undo history is empty, the transaction has no changes, or it
-   * loads CSV or JSON. The returned `undo()` only reverts this transaction.
-   *
-   * The returned `undo()` reverts the changes of the transaction and restores the
-   * version before it. It throws if the spreadsheet is not at the version right after the transaction.
+   * loads CSV or JSON.
    */
   edit(
     callback: (edit: SpreadsheetEdit) => void,
     init?: { mergePreviousUndo?: boolean | undefined } | undefined
-  ): SpreadsheetUndo {
+  ): void {
     let active = true;
 
     const functions: Record<keyof SpreadsheetEdit, Function> = {
@@ -1827,11 +1822,7 @@ class Spreadsheet extends EventTarget {
         active = false;
       }
 
-      return {
-        undo() {
-          throw new Error('A nested edit() cannot be undone separately.');
-        }
-      };
+      return;
     }
 
     const transaction = (this.#transaction = { changes: [], load: false });
@@ -1872,11 +1863,7 @@ class Spreadsheet extends EventTarget {
       // The `change` event was canceled, as if nothing had happened.
       this.#apply([...changes].reverse(), true);
       this.#version = previousVersion;
-
-      return this.#createUndo([], previousVersion, previousVersion);
     }
-
-    return undo;
   }
 
   #createUndo(changes: CellChange[], previousVersion: string, version: string): SpreadsheetUndo {

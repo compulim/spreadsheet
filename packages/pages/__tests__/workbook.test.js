@@ -234,39 +234,35 @@ describe('Spreadsheet', () => {
     ]);
   });
 
-  test('edit() returns undo/redo bound to the spreadsheet version', () => {
+  test('undo and redo restore the spreadsheet version', () => {
     const spreadsheet = new Spreadsheet();
     const v1 = spreadsheet.version;
-    const first = spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
+
+    assert.equal(
+      spreadsheet.edit(edit => edit.setValues(0, 0, [['a']])),
+      undefined
+    );
+
     const v2 = spreadsheet.version;
 
     assert.notEqual(v1, v2);
 
-    const second = spreadsheet.edit(edit => edit.setValues(0, 0, [['b']]));
+    spreadsheet.edit(edit => edit.setValues(0, 0, [['b']]));
+
     const v3 = spreadsheet.version;
 
-    assert.throws(() => first.undo(), /changed/);
-
-    const { redo } = second.undo();
-
+    assert.equal(spreadsheet.undo(), true);
     assert.equal(spreadsheet.version, v2);
     assert.equal(spreadsheet.getValue(0, 0), 'a');
 
-    const { redo: firstRedo } = first.undo();
-
+    assert.equal(spreadsheet.undo(), true);
     assert.equal(spreadsheet.version, v1);
     assert.equal(spreadsheet.getValue(0, 0), undefined);
-    assert.throws(() => redo(), /changed/);
 
-    firstRedo();
-    const undoAgain = redo();
-
+    assert.equal(spreadsheet.redo(), true);
+    assert.equal(spreadsheet.redo(), true);
     assert.equal(spreadsheet.version, v3);
     assert.equal(spreadsheet.getValue(0, 0), 'b');
-    assert.throws(() => redo(), /changed/);
-
-    undoAgain.undo();
-    assert.equal(spreadsheet.getValue(0, 0), 'a');
   });
 
   test('edit() without changes keeps the version', () => {

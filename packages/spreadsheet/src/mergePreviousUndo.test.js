@@ -116,16 +116,3 @@ test('merging after an undo merges with the transaction before it and clears the
   assert.equal(spreadsheet.getValue(0, 2), undefined);
   assert.equal(spreadsheet.canUndo, false);
 });
-
-test('the undo returned by a merged transaction only reverts the transaction', () => {
-  const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
-
-  spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
-
-  const undo = spreadsheet.edit(edit => edit.setValues(0, 1, [['b']]), { mergePreviousUndo: true });
-
-  undo.undo();
-
-  assert.equal(spreadsheet.getValue(0, 0), 'a');
-  assert.equal(spreadsheet.getValue(0, 1), undefined);
-});

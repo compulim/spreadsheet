@@ -22,7 +22,7 @@ test('calling preventDefault() on the change event reverts the transaction', asy
 
   spreadsheet.addEventListener('change', handleChange);
 
-  const undo = spreadsheet.edit(edit => {
+  spreadsheet.edit(edit => {
     edit.setValues(1, 1, [['a', 'b']]);
     edit.setFormattings(1, 1, [[{ bold: true }]]);
     edit.setBorder(1, 1, 2, 1, new Set(['top']), true);
@@ -41,11 +41,6 @@ test('calling preventDefault() on the change event reverts the transaction', asy
   assert.equal(spreadsheet.undo(), true);
   assert.equal(spreadsheet.canUndo, false);
   assert.equal(spreadsheet.getValue(0, 0), undefined);
-
-  // The returned undo does nothing.
-  spreadsheet.redo();
-  undo.undo();
-  assert.equal(spreadsheet.getValue(0, 0), 'keep');
 });
 
 test('calling preventDefault() on the change event does not adjust the selection for merged cells', () => {
