@@ -438,7 +438,9 @@ class SpreadsheetApp extends HTMLElement {
       }
     }
 
-    this.#updateDropdown();
+    // The active cell covers its whole merged cell. Merging the selected range does not change the selection, so the
+    // active cell is not updated by `selectionchange`.
+    changes.some(({ type }) => type === 'merge') ? this.#updateSelection() : this.#updateDropdown();
     this.#scheduleRender();
   };
 
