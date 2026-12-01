@@ -252,6 +252,11 @@ spreadsheet-app[hidden] {
   font-style: italic;
 }
 
+/* Merged cells spanning multiple rows center their content vertically. */
+.grid__cell--tall {
+  align-content: center;
+}
+
 /*
  * Fluorescent marker: the background of an inline box spans the font ascent to descent, so the lower half starts at the
  * center of the font and ends below the baseline. Padding extends it sideways, negative margin keeps the text in place.
@@ -403,9 +408,10 @@ spreadsheet-app[hidden] {
   /*
    * The cell lays out its text in a line box 1px shorter than the row (rounding the half-leading down), while the input
    * centers its text in its content box (rounding up). The extra 2px bottom padding puts the text at the same position.
-   * For merged cells, the text stays in the first row, same as the cell.
+   * For merged cells spanning multiple rows, the extra height is split evenly above and below, so the text is centered
+   * vertically, same as the cell.
    */
-  padding: 0 2px calc(var(--grid-editor-extra-height, 0px) + 2px);
+  padding: calc(var(--grid-editor-extra-height, 0px) / 2) 2px calc(var(--grid-editor-extra-height, 0px) / 2 + 2px);
   position: absolute;
   z-index: 3;
 }

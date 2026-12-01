@@ -1026,6 +1026,8 @@ class SpreadsheetApp extends HTMLElement {
         cell.style.height = height;
       }
 
+      cell.classList.toggle('grid__cell--tall', !!height);
+
       if (cell.style.top !== top) {
         cell.style.top = top;
         cell.style.position = top ? 'relative' : '';
