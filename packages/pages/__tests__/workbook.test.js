@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { SpreadsheetChangeEvent } from '@compulim/spreadsheet';
+import { SpreadsheetInputEvent } from '@compulim/spreadsheet';
 import { MAX_SPREADSHEETS } from '../src/app/workbook/constants.ts';
 const COLUMN_COUNT = 50;
 const ROW_COUNT = 10_000;
@@ -189,19 +189,20 @@ describe('Spreadsheet', () => {
     assert.equal(spreadsheet.getValue(49, 9999), 'last');
   });
 
-  test('change event', () => {
+  test('input event', () => {
     const spreadsheet = new Spreadsheet();
     const events = [];
 
-    spreadsheet.addEventListener('change', event => events.push(event));
+    spreadsheet.addEventListener('input', event => events.push(event));
 
     spreadsheet.edit(edit => edit.setValues(1, 2, [['x']]));
     spreadsheet.edit(edit => edit.setValues(1, 2, [['x']])); // No change, no event.
     spreadsheet.edit(edit => edit.setValues(1, 2, [[1]]));
 
     assert.equal(events.length, 2);
-    assert.ok(events[0] instanceof SpreadsheetChangeEvent);
-    assert.equal(events[0].type, 'change');
+    assert.ok(events[0] instanceof SpreadsheetInputEvent);
+    assert.equal(events[0].type, 'input');
+    assert.equal(events[0].inputType, 'edit');
     assert.equal(events[0].spreadsheet, spreadsheet);
     assert.equal(events[0].load, false);
     assert.deepEqual(
@@ -213,11 +214,11 @@ describe('Spreadsheet', () => {
     );
   });
 
-  test('edit() is a transaction with a single change event', () => {
+  test('edit() is a transaction with a single input event', () => {
     const spreadsheet = new Spreadsheet();
     const events = [];
 
-    spreadsheet.addEventListener('change', ({ changes }) => events.push(changes.map(({ type, x }) => [type, x])));
+    spreadsheet.addEventListener('input', ({ changes }) => events.push(changes.map(({ type, x }) => [type, x])));
 
     spreadsheet.edit(edit => {
       edit.setValues(0, 0, [['a']]);
@@ -279,7 +280,7 @@ describe('Spreadsheet', () => {
     let count = 0;
 
     spreadsheet.edit(edit => edit.setValues(0, 0, [['keep']]));
-    spreadsheet.addEventListener('change', () => count++);
+    spreadsheet.addEventListener('input', () => count++);
 
     assert.throws(
       () =>
@@ -362,7 +363,7 @@ describe('Spreadsheet', () => {
 });
 
 describe('Workbook', () => {
-  test('is an EventTarget re-dispatching change', () => {
+  test('is an EventTarget re-dispatching beforeinput and input', () => {
     const workbook = new Workbook();
     const spreadsheet = workbook.addSpreadsheet();
     const events = [];
@@ -370,24 +371,32 @@ describe('Workbook', () => {
     assert.ok(workbook instanceof EventTarget);
     assert.equal(workbook.getSpreadsheetName(spreadsheet), 'Sheet1');
 
-    workbook.addEventListener('change', event => events.push(event));
+    workbook.addEventListener('beforeinput', event => events.push(event));
+    workbook.addEventListener('input', event => events.push(event));
     spreadsheet.edit(edit => edit.setValues(0, 0, [['hello']]));
 
-    assert.equal(events.length, 1);
+    assert.deepEqual(
+      events.map(({ cancelable, type }) => [type, cancelable]),
+      [
+        ['beforeinput', true],
+        ['input', false]
+      ]
+    );
+    assert.ok(events[0] instanceof SpreadsheetInputEvent);
     assert.equal(events[0].spreadsheet, spreadsheet);
     assert.equal(events[0].changes[0].value, 'hello');
 
     workbook.removeSpreadsheet(spreadsheet);
     spreadsheet.edit(edit => edit.setValues(0, 0, [['bye']]));
 
-    assert.equal(events.length, 1);
+    assert.equal(events.length, 2);
   });
 
-  test('calling preventDefault() on the re-dispatched change cancels the transaction', () => {
+  test('calling preventDefault() on the re-dispatched beforeinput cancels the transaction', () => {
     const workbook = new Workbook();
     const spreadsheet = workbook.addSpreadsheet();
 
-    workbook.addEventListener('change', event => event.preventDefault());
+    workbook.addEventListener('beforeinput', event => event.preventDefault());
     spreadsheet.edit(edit => edit.setValues(0, 0, [['hello']]));
 
     assert.equal(spreadsheet.getValue(0, 0), undefined);
@@ -595,7 +604,7 @@ describe('Spreadsheet borders', () => {
     const spreadsheet = new Spreadsheet();
     let count = 0;
 
-    spreadsheet.addEventListener('change', ({ changes }) => (count += changes.length));
+    spreadsheet.addEventListener('input', ({ changes }) => (count += changes.length));
     spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside'])));
 
     assert.deepEqual(spreadsheet.getBorder(1, 1), {
@@ -741,7 +750,7 @@ test('Spreadsheet formatting', () => {
       [7, 8, 9]
     ])
   );
-  spreadsheet.addEventListener('change', ({ changes }) =>
+  spreadsheet.addEventListener('input', ({ changes }) =>
     events.push(...changes.filter(({ type }) => type === 'formatting').map(({ x, y }) => [x, y]))
   );
 
@@ -833,7 +842,7 @@ test('Spreadsheet formatting is not kept on empty cells', () => {
 
   const events = [];
 
-  spreadsheet.addEventListener('change', ({ changes }) =>
+  spreadsheet.addEventListener('input', ({ changes }) =>
     events.push(...changes.filter(({ type }) => type === 'formatting').map(({ x, y }) => [x, y]))
   );
   spreadsheet.edit(edit => edit.setValues(0, 0, [['']]));
