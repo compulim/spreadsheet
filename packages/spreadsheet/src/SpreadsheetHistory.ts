@@ -1,129 +1,56 @@
-import type { Spreadsheet, SpreadsheetRedo, SpreadsheetUndo } from './Spreadsheet.ts';
-import type { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
-import changeEventUndo from './private/changeEventUndo.ts';
-
 /**
- * Undo/redo history of a `Spreadsheet`. It remembers the `undo()` objects of `edit()` transactions (from the `change`
- * event) and the `redo()` objects returned by undoing them. Loading from CSV clears the history. Canceled `change`
- * events (`preventDefault()`) are ignored.
+ * Undo/redo history of a `Spreadsheet`: two stacks of committed transactions. The spreadsheet replays the entries and
+ * moves them between the stacks only after the `beforeinput` event was not canceled.
  */
-class SpreadsheetHistory {
-  #undoStack: SpreadsheetUndo[] = [];
+class SpreadsheetHistory<T> {
+  #undoStack: T[] = [];
 
-  #redoStack: SpreadsheetRedo[] = [];
+  #redoStack: T[] = [];
 
-  /**
-   * `change` events received but not processed yet. Other listeners may still cancel the event while it is being
-   * dispatched, so it is only processed afterward, when the history is used or on the next `change` event.
-   */
-  #pending: SpreadsheetChangeEvent[] = [];
-
-  #spreadsheet: Spreadsheet;
-
-  constructor(spreadsheet: Spreadsheet) {
-    this.#spreadsheet = spreadsheet;
-
-    spreadsheet.addEventListener('change', event => {
-      this.#flush();
-      this.#pending.push(event as SpreadsheetChangeEvent);
-    });
-  }
-
-  #flush(): void {
-    const pending = this.#pending;
-
-    this.#pending = [];
-
-    for (const event of pending) {
-      const { defaultPrevented, load } = event;
-      const undo = changeEventUndo.get(event);
-
-      if (defaultPrevented) {
-        continue;
-      } else if (load) {
-        this.#undoStack = [];
-        this.#redoStack = [];
-      } else if (undo) {
-        this.#undoStack.push(undo);
-        this.#redoStack = [];
-      }
-    }
-  }
-
-  /** Whether `undo()` has anything to revert. */
+  /** Whether there is an entry to undo. */
   get canUndo(): boolean {
-    this.#flush();
-
     return this.#undoStack.length > 0;
   }
 
-  /** Whether `redo()` has anything to re-apply. */
+  /** Whether there is an entry to redo. */
   get canRedo(): boolean {
-    this.#flush();
-
     return this.#redoStack.length > 0;
+  }
+
+  /** Entry to undo next. */
+  get nextUndo(): T | undefined {
+    return this.#undoStack.at(-1);
+  }
+
+  /** Entry to redo next. */
+  get nextRedo(): T | undefined {
+    return this.#redoStack.at(-1);
   }
 
   /** Clears the undo and redo stacks. */
   clear(): void {
-    this.#pending = [];
     this.#undoStack = [];
     this.#redoStack = [];
   }
 
-  /**
-   * Reverts the last transaction.
-   *
-   * @returns `false` if there is nothing to undo or the `change` event was canceled.
-   */
-  undo(): boolean {
-    this.#flush();
-
-    const entry = this.#undoStack.at(-1);
-
-    if (!entry) {
-      return false;
-    }
-
-    const { version } = this.#spreadsheet;
-    const redo = entry.undo();
-
-    // Every transaction in the history has changes, the version is unchanged only if the `change` event was canceled.
-    if (this.#spreadsheet.version === version) {
-      return false;
-    }
-
-    this.#redoStack.push(redo);
-    this.#undoStack.pop();
-
-    return true;
+  /** Adds a new entry to undo, clearing the redo stack. */
+  push(entry: T): void {
+    this.#undoStack.push(entry);
+    this.#redoStack = [];
   }
 
-  /**
-   * Re-applies the last undone transaction.
-   *
-   * @returns `false` if there is nothing to redo or the `change` event was canceled.
-   */
-  redo(): boolean {
-    this.#flush();
+  /** Moves the entry to undo next to the redo stack, after it was undone. */
+  undo(): void {
+    const entry = this.#undoStack.pop();
 
-    const entry = this.#redoStack.at(-1);
+    entry && this.#redoStack.push(entry);
+  }
 
-    if (!entry) {
-      return false;
-    }
+  /** Moves the entry to redo next to the undo stack, after it was redone. */
+  redo(): void {
+    const entry = this.#redoStack.pop();
 
-    const { version } = this.#spreadsheet;
-    const undo = entry.redo();
-
-    if (this.#spreadsheet.version === version) {
-      return false;
-    }
-
-    this.#undoStack.push(undo);
-    this.#redoStack.pop();
-
-    return true;
+    entry && this.#undoStack.push(entry);
   }
 }
 

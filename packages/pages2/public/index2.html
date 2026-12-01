@@ -18,13 +18,19 @@
     </style>
   </head>
   <body>
-    <spreadsheet-app id="spreadsheet-app" style="height: 500px; width: 500px;"></spreadsheet-app>
+    <spreadsheet-app id="spreadsheet-app" style="height: 500px; width: 500px"></spreadsheet-app>
     <script type="module">
       const spreadsheetApp = document.getElementById('spreadsheet-app');
 
       spreadsheetApp?.focus();
 
-      spreadsheetApp?.addEventListener('change', event => {
+      // Highlights negative numbers in the same transaction, so they are undone together.
+      spreadsheetApp?.addEventListener('beforeinput', event => {
+        // edit() cannot be called in "beforeinput" of an undo or redo.
+        if (event.inputType !== 'edit') {
+          return;
+        }
+
         const formattings = [];
 
         event.changes.forEach(({ type, x, y, value }) => {

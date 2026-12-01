@@ -4,9 +4,8 @@ import { formatDisplayValue } from './numberFormats.ts';
 import { getColumnName } from './getColumnName.ts';
 import type { CellFormatting, CellValue } from './Spreadsheet.ts';
 import { Spreadsheet } from './Spreadsheet.ts';
-import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+import { SpreadsheetInputEvent } from './SpreadsheetInputEvent.ts';
 import { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';
-import changeEventUndo from './private/changeEventUndo.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
 type RowSlot = { element: HTMLElement; header: HTMLElement; cells: HTMLElement[]; row: number };
@@ -127,9 +126,13 @@ function escapeHTML(text: string): string {
  * list.
  *
  * Events:
- * - `change` (`SpreadsheetChangeEvent`, bubbles): re-dispatched for every transaction of the spreadsheet, i.e. every edit
- *   by the user (typing, selecting an allowed value, paste, undo...) or by `spreadsheet.edit()`. Calling
- *   `preventDefault()` cancels the transaction, as if nothing had happened.
+ * - `beforeinput` (`SpreadsheetInputEvent`, bubbles, cancelable): re-dispatched for every transaction of the spreadsheet,
+ *   i.e. every edit by the user (typing, selecting an allowed value, paste, undo...) or by `spreadsheet.edit()`, before
+ *   the changes are applied. Calling `preventDefault()` cancels the transaction, as if nothing had happened. Calling
+ *   `spreadsheet.edit()` in a listener adds its changes to the transaction.
+ * - `input` (`SpreadsheetInputEvent`, bubbles): re-dispatched after the changes are applied.
+ *
+ *   Native `beforeinput`, `input` and `change` events of the inner cell editor do not bubble out of the element.
  * - `lockedit` (`CustomEvent` with the `{ column, row }` of the locked cell).
  */
 class SpreadsheetApp extends HTMLElement {
@@ -181,6 +184,9 @@ class SpreadsheetApp extends HTMLElement {
 
   /** Text typed in the editor to filter the dropdown, empty to show all allowed values. */
   #dropdownFilter = '';
+
+  /** Whether an undo or redo is being applied, which discards the pending edit. */
+  #discardEdit = false;
 
   /** Whether the editor is open, and whether arrow keys should commit ("enter" mode) or move the caret ("edit" mode). */
   #editMode = '' as '' | 'enter' | 'edit';
@@ -372,9 +378,13 @@ class SpreadsheetApp extends HTMLElement {
 
     editor.addEventListener('keydown', event => this.#handleEditorKeyDown(event));
     editor.addEventListener('blur', () => this.#editMode && this.#commitEdit());
-    // The native "change" event of the editor is not a change of the spreadsheet, "change" is dispatched on every edit.
-    editor.addEventListener('change', event => event.stopPropagation());
-    editor.addEventListener('input', () => {
+    // Native events of the editor are not changes of the spreadsheet, "beforeinput" and "input" are dispatched on every
+    // transaction instead.
+    for (const type of ['beforeinput', 'change']) {
+      editor.addEventListener(type, event => event.stopPropagation());
+    }
+    editor.addEventListener('input', event => {
+      event.stopPropagation();
       this.#dropdownFilter = editor.value.trim();
       this.#updateDropdown();
     });
@@ -403,22 +413,44 @@ class SpreadsheetApp extends HTMLElement {
   #dropdown!: HTMLElement;
 
   /**
-   * Re-renders what a transaction changed.
+   * Re-dispatches the `beforeinput` event on the element, before the changes are applied, so they can be canceled or
+   * added to.
    */
-  #handleChange = (event: Event) => {
-    const { changes, load, spreadsheet } = event as SpreadsheetChangeEvent;
+  #handleBeforeInput = (event: Event) => {
+    const { changes, inputType, load, spreadsheet } = event as SpreadsheetInputEvent;
 
-    if (!this.dispatchEvent(new SpreadsheetChangeEvent('change', { bubbles: true, changes, load, spreadsheet }))) {
-      // Canceled, the spreadsheet reverts the changes. Re-render in case a cell was showing the canceled edit.
+    // Same `changes` array, so changes added by `edit()` in listeners are seen by later listeners.
+    if (
+      !this.dispatchEvent(
+        new SpreadsheetInputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          changes,
+          inputType,
+          load,
+          spreadsheet
+        })
+      )
+    ) {
       event.preventDefault();
-      this.#contentDirty = true;
-      this.#scheduleRender();
-
-      return;
+    } else if (inputType !== 'edit') {
+      // Undo or redo discards the pending edit, instead of committing it when the selection changes. It may still be
+      // canceled by later listeners, so the edit is only discarded once applied, i.e. on `selectionchange` or `input`.
+      this.#discardEdit = true;
+      queueMicrotask(() => (this.#discardEdit = false));
     }
+  };
 
-    // Undo or redo discards the pending edit.
-    !load && !changeEventUndo.has(event) && this.#cancelEdit();
+  /**
+   * Re-renders what a transaction changed, after its changes are applied, then re-dispatches the `input` event.
+   */
+  #handleInput = (event: Event) => {
+    const { changes, inputType, load, spreadsheet } = event as SpreadsheetInputEvent;
+
+    if (this.#discardEdit) {
+      this.#discardEdit = false;
+      this.#cancelEdit();
+    }
 
     for (const change of changes) {
       if (change.type === 'value') {
@@ -442,6 +474,8 @@ class SpreadsheetApp extends HTMLElement {
     // active cell is not updated by `selectionchange`.
     changes.some(({ type }) => type === 'merge') ? this.#updateSelection() : this.#updateDropdown();
     this.#scheduleRender();
+
+    this.dispatchEvent(new SpreadsheetInputEvent('input', { bubbles: true, changes, inputType, load, spreadsheet }));
   };
 
   /**
@@ -453,7 +487,13 @@ class SpreadsheetApp extends HTMLElement {
     if (!this.#settingSelection) {
       const { activeCell, focus } = this.#spreadsheet.selection;
 
-      this.#editMode && this.#commitEdit();
+      if (this.#discardEdit) {
+        this.#discardEdit = false;
+        this.#cancelEdit();
+      } else {
+        this.#editMode && this.#commitEdit();
+      }
+
       this.#focus = focus;
       this.#preferred = activeCell;
       this.#scrollIntoView(focus);
@@ -493,7 +533,8 @@ class SpreadsheetApp extends HTMLElement {
   #attachSpreadsheet() {
     const spreadsheet = this.#spreadsheet;
 
-    spreadsheet.addEventListener('change', this.#handleChange);
+    spreadsheet.addEventListener('beforeinput', this.#handleBeforeInput);
+    spreadsheet.addEventListener('input', this.#handleInput);
     spreadsheet.addEventListener('selectionchange', this.#handleSelectionChange);
     spreadsheet.addEventListener('columnwidthchange', this.#handleColumnWidthChange);
 
@@ -2143,7 +2184,8 @@ class SpreadsheetApp extends HTMLElement {
     }
 
     const dataRows = values.length;
-    const dataColumns = Math.max(...values.map(row => row.length));
+    // Not spreading into `Math.max()`, which overflows the call stack when pasting many rows.
+    const dataColumns = values.reduce((max, row) => Math.max(max, row.length), 0);
     const { left, top, right, bottom } = this.#spreadsheet.selection.range;
     const selectedRows = bottom - top + 1;
     const selectedColumns = right - left + 1;

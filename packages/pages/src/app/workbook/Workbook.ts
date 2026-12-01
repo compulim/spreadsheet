@@ -1,5 +1,5 @@
 import { createZip, readZip } from '../zip.ts';
-import { SpreadsheetChangeEvent, Spreadsheet } from '@compulim/spreadsheet';
+import { SpreadsheetInputEvent, Spreadsheet } from '@compulim/spreadsheet';
 import { SpreadsheetEvent } from './SpreadsheetEvent.ts';
 import { MAX_SPREADSHEET_NAME_LENGTH, MAX_SPREADSHEETS } from './constants.ts';
 import { groupCSVFiles, toCSVZipEntries } from './private/csvZipEntries.ts';
@@ -8,7 +8,7 @@ import { sanitizeSpreadsheetName, validateSpreadsheetName } from './private/spre
 /**
  * A workbook with up to 50 spreadsheets, created by the workbook.
  *
- * Re-dispatches `change` (`SpreadsheetChangeEvent`) from all of its spreadsheets, and dispatches
+ * Re-dispatches `beforeinput` and `input` (`SpreadsheetInputEvent`) from all of its spreadsheets, and dispatches
  * `spreadsheetadd`, `spreadsheetremove` and `spreadsheetrename` (`SpreadsheetEvent`).
  */
 class Workbook extends EventTarget {
@@ -16,9 +16,9 @@ class Workbook extends EventTarget {
 
   #names: Map<Spreadsheet, string> = new Map();
 
-  #handleChange = (event: Event): void => {
-    // Canceling the re-dispatched event cancels the transaction of the spreadsheet.
-    this.dispatchEvent(new SpreadsheetChangeEvent('change', event as SpreadsheetChangeEvent)) || event.preventDefault();
+  #handleInput = (event: Event): void => {
+    // Canceling the re-dispatched `beforeinput` event cancels the transaction of the spreadsheet.
+    this.dispatchEvent(new SpreadsheetInputEvent(event.type, event as SpreadsheetInputEvent)) || event.preventDefault();
   };
 
   get spreadsheets(): Spreadsheet[] {
@@ -133,7 +133,8 @@ class Workbook extends EventTarget {
 
     this.#names.set(spreadsheet, name);
     this.#spreadsheets.splice(index, 0, spreadsheet);
-    spreadsheet.addEventListener('change', this.#handleChange);
+    spreadsheet.addEventListener('beforeinput', this.#handleInput);
+    spreadsheet.addEventListener('input', this.#handleInput);
 
     this.dispatchEvent(new SpreadsheetEvent('spreadsheetadd', { spreadsheet, index }));
 
@@ -154,7 +155,8 @@ class Workbook extends EventTarget {
 
     this.#spreadsheets.splice(index, 1);
     this.#names.delete(spreadsheet);
-    spreadsheet.removeEventListener('change', this.#handleChange);
+    spreadsheet.removeEventListener('beforeinput', this.#handleInput);
+    spreadsheet.removeEventListener('input', this.#handleInput);
 
     this.dispatchEvent(new SpreadsheetEvent('spreadsheetremove', { spreadsheet, index }));
 

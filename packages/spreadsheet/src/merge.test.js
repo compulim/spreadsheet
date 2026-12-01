@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Spreadsheet } from './Spreadsheet.ts';
-import { SpreadsheetHistory } from './SpreadsheetHistory.ts';
 
 test('mergeCells concatenates values into the first cell and keeps its formatting', () => {
   const spreadsheet = new Spreadsheet();
@@ -88,17 +87,16 @@ test('getMerges returns all merges', () => {
 
 test('merge is undoable', async () => {
   const spreadsheet = new Spreadsheet();
-  const history = new SpreadsheetHistory(spreadsheet);
 
   spreadsheet.edit(edit => edit.setValues(0, 0, [['a', 'b']]));
   await Promise.resolve();
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2));
-  history.undo();
+  spreadsheet.undo();
 
   assert.deepEqual(spreadsheet.getMerges(0, 0, 1, 1), []);
   assert.deepEqual(spreadsheet.getValues(0, 0, 2, 1), [['a', 'b']]);
 
-  history.redo();
+  spreadsheet.redo();
   assert.deepEqual(spreadsheet.getMerges(1, 0, 1, 1), [{ x: 0, y: 0, width: 2, height: 1 }]);
 });
 
@@ -116,19 +114,18 @@ test('merge uses the formatting of the first non-empty cell', () => {
 
 test('undo of merge restores inner borders', async () => {
   const spreadsheet = new Spreadsheet();
-  const history = new SpreadsheetHistory(spreadsheet);
 
   spreadsheet.edit(edit => edit.setBorder(1, 1, 3, 1, new Set(['outside', 'inside'])));
   await Promise.resolve();
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3));
   assert.equal(spreadsheet.getBorder(2, 1).left, false);
   await Promise.resolve();
-  history.undo();
+  spreadsheet.undo();
 
   assert.equal(spreadsheet.getBorder(2, 1).left, true);
   assert.equal(spreadsheet.getBorder(3, 1).left, true);
   assert.deepEqual(spreadsheet.getMerges(1, 1, 1, 1), []);
-  history.redo();
+  spreadsheet.redo();
   assert.equal(spreadsheet.getBorder(2, 1).left, false);
 });
 
@@ -143,7 +140,6 @@ test('CSV keeps merged content in the first cell', () => {
 
 test('setBorder is undoable', async () => {
   const spreadsheet = new Spreadsheet();
-  const history = new SpreadsheetHistory(spreadsheet);
   const range = { x: 1, y: 1, width: 2, height: 2 };
 
   spreadsheet.edit(edit => edit.setBorder(range.x, range.y, range.width, range.height, new Set(['outside', 'inside'])));
@@ -152,17 +148,17 @@ test('setBorder is undoable', async () => {
   await Promise.resolve();
 
   assert.equal(spreadsheet.getBorder(2, 1).left, false);
-  history.undo();
+  spreadsheet.undo();
   assert.equal(spreadsheet.getBorder(2, 1).left, true);
-  history.undo();
+  spreadsheet.undo();
   assert.deepEqual(spreadsheet.getBorder(1, 1), {
     top: false,
     right: false,
     bottom: false,
     left: false
   });
-  assert.equal(history.undo(), false);
-  history.redo();
+  assert.equal(spreadsheet.undo(), false);
+  spreadsheet.redo();
   assert.deepEqual(spreadsheet.getBorder(1, 1), {
     top: true,
     right: true,
@@ -241,16 +237,15 @@ test('getMerges returns merges intersecting a range', () => {
 
 test('rectangular merge is undoable', async () => {
   const spreadsheet = new Spreadsheet();
-  const history = new SpreadsheetHistory(spreadsheet);
 
   spreadsheet.edit(edit => edit.mergeCells(0, 0, 2, 1));
   await Promise.resolve();
   spreadsheet.edit(edit => edit.mergeCells(1, 0, 1, 3));
 
   assert.deepEqual(spreadsheet.getMerges(), [{ x: 0, y: 0, width: 2, height: 3 }]);
-  history.undo();
+  spreadsheet.undo();
   assert.deepEqual(spreadsheet.getMerges(), [{ x: 0, y: 0, width: 2, height: 1 }]);
-  history.redo();
+  spreadsheet.redo();
   assert.deepEqual(spreadsheet.getMerges(), [{ x: 0, y: 0, width: 2, height: 3 }]);
 });
 
@@ -258,7 +253,7 @@ test('merge change has the new and previous size of the merged cell', () => {
   const spreadsheet = new Spreadsheet();
   const events = [];
 
-  spreadsheet.addEventListener('change', ({ changes }) =>
+  spreadsheet.addEventListener('input', ({ changes }) =>
     events.push(
       ...changes.map(({ x, y, merge, previousMerge }) => ({
         x,

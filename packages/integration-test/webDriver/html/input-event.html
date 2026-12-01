@@ -32,10 +32,14 @@
       // TODO: Should move `createExpectMatcher` to `@onting/stub`.
       expect.extend(createExpectMatcher(stub));
 
+      const { SpreadsheetInputEvent } = await import('spreadsheet');
       const element = document.getElementById('spreadsheet');
       const events = [];
 
-      document.body.addEventListener('change', event => events.push(event));
+      // Native events of the inner editor should not leak, only "beforeinput" and "input" of the spreadsheet bubble.
+      for (const type of ['beforeinput', 'change', 'input']) {
+        document.body.addEventListener(type, event => events.push(event));
+      }
 
       // GIVEN: B2 only allows selecting a fruit, which sets it to the first fruit, "Apple".
       element.spreadsheet.edit(edit => edit.setAllowedValues(1, 1, ['Apple', 'Banana', 'Cherry']));
@@ -46,22 +50,24 @@
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--a1'));
       await stub.EXPERIMENTAL_type('A\uE007');
 
-      // THEN: Should dispatch a single "change" event from the element, which bubbles.
+      // THEN: Should dispatch a single "beforeinput" and a single "input" event from the element, which bubble.
       await waitFor(() => expect(element.spreadsheet.getValue(0, 0)).toBe('A'));
-      expect(events).toHaveLength(1);
-      expect(events[0].target).toBe(element);
-      expect(events[0].changes).toEqual([{ type: 'value', x: 0, y: 0, value: 'A', previousValue: '' }]);
+      expect(events.map(({ type }) => type)).toEqual(['beforeinput', 'input']);
+      expect(events.every(event => event instanceof SpreadsheetInputEvent)).toBe(true);
+      expect(events.every(({ target }) => target === element)).toBe(true);
+      expect(events.map(({ inputType }) => inputType)).toEqual(['edit', 'edit']);
+      expect(events[1].changes).toEqual([{ type: 'value', x: 0, y: 0, value: 'A', previousValue: '' }]);
 
       // WHEN: Type "AB" in A1 and press Enter.
       events.splice(0);
       await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--a1'));
       await stub.EXPERIMENTAL_type('AB\uE007');
 
-      // THEN: Should dispatch a single "change" event, the native "change" event of the editor should not leak.
+      // THEN: Should dispatch a single "beforeinput" and "input" event, native events of the editor should not leak.
       await waitFor(() => expect(element.spreadsheet.getValue(0, 0)).toBe('AB'));
-      expect(events).toHaveLength(1);
-      expect(events[0].target).toBe(element);
-      expect(events[0].changes).toEqual([{ type: 'value', x: 0, y: 0, value: 'AB', previousValue: 'A' }]);
+      expect(events.map(({ type }) => type)).toEqual(['beforeinput', 'input']);
+      expect(events.every(event => event instanceof SpreadsheetInputEvent)).toBe(true);
+      expect(events[1].changes).toEqual([{ type: 'value', x: 0, y: 0, value: 'AB', previousValue: 'A' }]);
 
       // WHEN: Focus on B2 and click "Cherry" in the dropdown.
       events.splice(0);
@@ -69,10 +75,24 @@
       await waitFor(() => expect(document.querySelectorAll('.grid__dropdown-option')).toHaveLength(3));
       await stub.EXPERIMENTAL_click(document.querySelectorAll('.grid__dropdown-option')[2]);
 
-      // THEN: Should dispatch a single "change" event.
+      // THEN: Should dispatch a single "beforeinput" and "input" event.
       await waitFor(() => expect(element.spreadsheet.getValue(1, 1)).toBe('Cherry'));
-      expect(events).toHaveLength(1);
-      expect(events[0].changes).toEqual([{ type: 'value', x: 1, y: 1, value: 'Cherry', previousValue: 'Apple' }]);
+      expect(events.map(({ type }) => type)).toEqual(['beforeinput', 'input']);
+      expect(events[1].changes).toEqual([{ type: 'value', x: 1, y: 1, value: 'Cherry', previousValue: 'Apple' }]);
+
+      // WHEN: "beforeinput" is canceled, then type "X" in A1 and press Enter.
+      const handleBeforeInput = event => event.preventDefault();
+
+      element.addEventListener('beforeinput', handleBeforeInput);
+      events.splice(0);
+      await stub.EXPERIMENTAL_click(document.querySelector('.grid__cell-ref--a1'));
+      await stub.EXPERIMENTAL_type('X\uE007');
+
+      // THEN: Should dispatch "beforeinput" only, and keep the value.
+      await waitFor(() => expect(events.map(({ type }) => type)).toEqual(['beforeinput']));
+      expect(events[0].defaultPrevented).toBe(true);
+      expect(element.spreadsheet.getValue(0, 0)).toBe('AB');
+      element.removeEventListener('beforeinput', handleBeforeInput);
 
       console.log('🆗');
     </script>

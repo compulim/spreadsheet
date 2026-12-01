@@ -24,7 +24,7 @@ import type {
   FormattingUpdater,
   Spreadsheet,
   SpreadsheetApp,
-  SpreadsheetChangeEvent
+  SpreadsheetInputEvent
 } from '@compulim/spreadsheet';
 
 /**
@@ -173,8 +173,8 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
     const spreadsheet = element.spreadsheet;
     const handleLockEdit = () => showStatus('Frozen cells cannot be edited.');
     // Protects the frozen cells by canceling any change to them, e.g. formatting, merging, undo and redo.
-    const handleChange = (event: Event) => {
-      const { changes, load } = event as SpreadsheetChangeEvent;
+    const handleBeforeInput = (event: Event) => {
+      const { changes, load } = event as SpreadsheetInputEvent;
 
       if (
         freezePanesRef.current &&
@@ -186,17 +186,17 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
       }
     };
 
-    spreadsheet.addEventListener('change', refresh);
+    spreadsheet.addEventListener('input', refresh);
     spreadsheet.addEventListener('selectionchange', refresh);
     spreadsheet.addEventListener('historychange', refresh);
-    element.addEventListener('change', handleChange);
+    element.addEventListener('beforeinput', handleBeforeInput);
     element.addEventListener('lockedit', handleLockEdit);
 
     return () => {
-      spreadsheet.removeEventListener('change', refresh);
+      spreadsheet.removeEventListener('input', refresh);
       spreadsheet.removeEventListener('selectionchange', refresh);
       spreadsheet.removeEventListener('historychange', refresh);
-      element.removeEventListener('change', handleChange);
+      element.removeEventListener('beforeinput', handleBeforeInput);
       element.removeEventListener('lockedit', handleLockEdit);
     };
   }, [element, refresh, showStatus]);
@@ -268,7 +268,7 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
     const spreadsheet = element.spreadsheet;
     const { left, top, right, bottom } = spreadsheet.selection.range;
 
-    // Merging or unmerging frozen cells is canceled by the "change" event handler.
+    // Merging or unmerging frozen cells is canceled by the "beforeinput" event handler.
     if (isSelectionMerged(spreadsheet)) {
       // Unmerges only if all selected cells are merged, otherwise merges all of them.
       spreadsheet.edit(edit =>
@@ -396,7 +396,7 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
     const { column, row } = spreadsheet.selection.activeCell;
     const topLeft = `${getColumnName(left)}${top + 1}`;
 
-    // Saving would be canceled by the "change" event handler, so the dialog is not opened for frozen cells.
+    // Saving would be canceled by the "beforeinput" event handler, so the dialog is not opened for frozen cells.
     // Frozen cells are the leading rows and columns, the top-left cell is frozen if any selected cell is frozen.
     if (freezePanesRef.current && (left < FROZEN_COLUMN_COUNT || top < FROZEN_ROW_COUNT)) {
       showStatus('Frozen cells cannot be changed.');

@@ -138,7 +138,7 @@ test('loadCSV() with some of the files', () => {
   const spreadsheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
   let load;
 
-  spreadsheet.addEventListener('change', event => (load = event.load));
+  spreadsheet.addEventListener('input', event => (load = event.load));
   spreadsheet.edit(edit =>
     edit.loadCSV({
       values: 'a,b\r\n',

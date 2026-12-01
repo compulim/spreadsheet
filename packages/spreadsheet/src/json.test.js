@@ -53,7 +53,7 @@ test('loadJSON replaces existing content', () => {
 
   let load;
 
-  spreadsheet.addEventListener('change', event => (load = event.load));
+  spreadsheet.addEventListener('input', event => (load = event.load));
   spreadsheet.edit(edit => edit.loadJSON(createSpreadsheet().toJSON()));
 
   assert.equal(load, true);
