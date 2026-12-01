@@ -18,6 +18,9 @@ function createSpreadsheet() {
     edit.setAllowedValues(0, 3, ['', 'abc', 123, true]);
   });
 
+  spreadsheet.setColumnWidth(1, 120.5);
+  spreadsheet.setColumnWidth(4, 0);
+
   return spreadsheet;
 }
 
@@ -31,16 +34,65 @@ test('toCSV() without options returns values only', () => {
 test('toCSV({ multiple: true }) returns multiple CSV files', () => {
   const files = createSpreadsheet().toCSV({ multiple: true });
 
-  assert.deepEqual(Object.keys(files), ['values', 'formattings', 'borders', 'allowedValues']);
-  // All files have the same dimension (4 columns x 4 rows), covering every value, formatting, border and allowed values.
-  assert.equal(files.values, 'a,1,TRUE,\r\nb,2.5,"x,""y""",\r\n,,,\r\n,,,\r\n');
+  assert.deepEqual(Object.keys(files), ['values', 'formattings', 'borders', 'allowedValues', 'columnWidths']);
+  // All files have the same number of columns (5 columns, the maximum of all files), covering every value, formatting,
+  // border, allowed values and column width.
+  assert.equal(files.values, 'a,1,TRUE,,\r\nb,2.5,"x,""y""",,\r\n,,,,\r\n,,,,\r\n');
   assert.equal(
     files.formattings,
-    '"{""bold"":true,""italic"":true}",,,\r\n,"{""align"":""center"",""highlight"":{""background"":""#c6efce"",""color"":""""}}",,\r\n,,,\r\n,,,\r\n'
+    '"{""bold"":true,""italic"":true}",,,,\r\n,"{""align"":""center"",""highlight"":{""background"":""#c6efce"",""color"":""""}}",,,\r\n,,,,\r\n,,,,\r\n'
   );
   // Only top and left borders are saved: right and bottom of C2 are the left of D2 and the top of C3.
-  assert.equal(files.borders, 'top left,,,\r\n,,,left\r\n,,top,\r\n,,,\r\n');
-  assert.equal(files.allowedValues, ',,"[true,false]",\r\n,,,\r\n,,,\r\n"["""",""abc"",123,true]",,,\r\n');
+  assert.equal(files.borders, 'top left,,,,\r\n,,,left,\r\n,,top,,\r\n,,,,\r\n');
+  assert.equal(files.allowedValues, ',,"[true,false]",,\r\n,,,,\r\n,,,,\r\n"["""",""abc"",123,true]",,,,\r\n');
+  // Column widths is a single row.
+  assert.equal(files.columnWidths, '100,120.5,100,100,0\r\n');
+});
+
+test('toCSV({ multiple: true }) with column widths wider than the content', () => {
+  const spreadsheet = new Spreadsheet({ columnCount: 5 });
+
+  spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
+  spreadsheet.setColumnWidth(2, 50);
+
+  assert.deepEqual(spreadsheet.toCSV({ multiple: true }), {
+    values: 'a,,\r\n',
+    formattings: ',,\r\n',
+    borders: ',,\r\n',
+    allowedValues: ',,\r\n',
+    columnWidths: '100,100,50\r\n'
+  });
+});
+
+test('toCSV({ multiple: true }) with column widths only', () => {
+  const spreadsheet = new Spreadsheet();
+
+  spreadsheet.setColumnWidth(1, 50);
+
+  const files = spreadsheet.toCSV({ multiple: true });
+
+  assert.deepEqual(files, {
+    values: ',\r\n',
+    formattings: ',\r\n',
+    borders: ',\r\n',
+    allowedValues: ',\r\n',
+    columnWidths: '100,50\r\n'
+  });
+
+  const restored = Spreadsheet.fromCSV(files);
+
+  assert.equal(restored.getColumnWidth(0), 100);
+  assert.equal(restored.getColumnWidth(1), 50);
+  assert.deepEqual(restored.toCSV({ multiple: true }), files);
+});
+
+test('toCSV({ multiple: true }) with content wider than column widths', () => {
+  const spreadsheet = new Spreadsheet();
+
+  spreadsheet.edit(edit => edit.setValues(2, 0, [['a']]));
+  spreadsheet.setColumnWidth(0, 50);
+
+  assert.equal(spreadsheet.toCSV({ multiple: true }).columnWidths, '50,100,100\r\n');
 });
 
 test('toCSV({ multiple: true }) of an empty spreadsheet', () => {
@@ -48,7 +100,8 @@ test('toCSV({ multiple: true }) of an empty spreadsheet', () => {
     values: '',
     formattings: '',
     borders: '',
-    allowedValues: ''
+    allowedValues: '',
+    columnWidths: ''
   });
 });
 
@@ -64,6 +117,10 @@ test('fromCSV() round trip with multiple CSV files', () => {
       assert.deepEqual(restored.getBorder(x, y), spreadsheet.getBorder(x, y), `border of (${x}, ${y})`);
       assert.deepEqual(restored.getAllowedValues(x, y), spreadsheet.getAllowedValues(x, y));
     }
+  }
+
+  for (let x = 0; x < 10; x++) {
+    assert.equal(restored.getColumnWidth(x), spreadsheet.getColumnWidth(x), `width of column ${x}`);
   }
 
   assert.deepEqual(restored.toCSV({ multiple: true }), spreadsheet.toCSV({ multiple: true }));
@@ -93,6 +150,18 @@ test('loadCSV() with some of the files', () => {
   assert.deepEqual(spreadsheet.getBorder(2, 0), { top: false, right: false, bottom: false, left: false });
   assert.deepEqual(spreadsheet.getBorder(2, 2), { top: false, right: false, bottom: false, left: false });
   assert.equal(spreadsheet.getAllowedValues(0, 0), undefined);
+  assert.equal(spreadsheet.getColumnWidth(0), 100);
+});
+
+test('loadCSV() with column widths', () => {
+  const spreadsheet = new Spreadsheet({ columnCount: 3, rowCount: 3 });
+
+  // Column widths outside of the spreadsheet are ignored.
+  spreadsheet.edit(edit => edit.loadCSV({ values: '', columnWidths: ' 50 ,0,1.5,200\r\n' }));
+
+  assert.equal(spreadsheet.getColumnWidth(0), 50);
+  assert.equal(spreadsheet.getColumnWidth(1), 0);
+  assert.equal(spreadsheet.getColumnWidth(2), 1.5);
 });
 
 test('loadCSV() keeps values not in allowed values', () => {
@@ -107,6 +176,37 @@ test('loadCSV() with invalid files', () => {
 
   assert.throws(() => spreadsheet.edit(edit => edit.loadCSV(null)), TypeError);
   assert.throws(() => spreadsheet.edit(edit => edit.loadCSV({ values: 1 })), /CSV file "values" must be a string/u);
+  // Values CSV is required.
+  assert.throws(() => spreadsheet.edit(edit => edit.loadCSV({})), /CSV file "values" must be a string/u);
+  assert.throws(() => Spreadsheet.fromCSV({ borders: 'top' }), /CSV file "values" must be a string/u);
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: '', columnWidths: 1 })),
+    /CSV file "columnWidths" must be a string/u
+  );
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a', columnWidths: '100\r\n100' })),
+    /^TypeError: Invalid column widths: Column widths must be a single row/u
+  );
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a', columnWidths: '100,abc' })),
+    /^TypeError: Invalid column width at B1: Column width must be a non-negative finite number, got "abc"/u
+  );
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a', columnWidths: '100,,100' })),
+    /^TypeError: Invalid column width at B1: /u
+  );
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a', columnWidths: '0x10' })),
+    /^TypeError: Invalid column width at A1: /u
+  );
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a', columnWidths: '-1' })),
+    /^TypeError: Invalid column width at A1: /u
+  );
+  assert.throws(
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a', columnWidths: 'Infinity' })),
+    /^TypeError: Invalid column width at A1: /u
+  );
   assert.throws(
     () => spreadsheet.edit(edit => edit.loadCSV({ values: 'a,b', formattings: ',{bold}' })),
     /^TypeError: Invalid formatting at B1: /u
@@ -116,23 +216,24 @@ test('loadCSV() with invalid files', () => {
     /^TypeError: Invalid formatting at A1: Invalid formatting at "bold"/u
   );
   assert.throws(
-    () => spreadsheet.edit(edit => edit.loadCSV({ borders: '\r\ntop middle' })),
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: '', borders: '\r\ntop middle' })),
     /^TypeError: Invalid border at A2: Border must be "top" or "left", got "middle"/u
   );
   // Right and bottom borders are derived from the neighboring cells, and are not accepted.
   assert.throws(
-    () => spreadsheet.edit(edit => edit.loadCSV({ borders: ',right' })),
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: '', borders: ',right' })),
     /^TypeError: Invalid border at B1: Border must be "top" or "left", got "right"/u
   );
   assert.throws(
-    () => spreadsheet.edit(edit => edit.loadCSV({ borders: 'bottom' })),
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: '', borders: 'bottom' })),
     /^TypeError: Invalid border at A1: Border must be "top" or "left", got "bottom"/u
   );
   assert.throws(
-    () => spreadsheet.edit(edit => edit.loadCSV({ allowedValues: '"{}"' })),
+    () => spreadsheet.edit(edit => edit.loadCSV({ values: '', allowedValues: '"{}"' })),
     /^TypeError: Invalid allowed values at A1: Allowed values must be an array/u
   );
 
   // Failed loads are rolled back.
   assert.equal(spreadsheet.getValue(0, 0), undefined);
+  assert.equal(spreadsheet.getColumnWidth(0), 100);
 });

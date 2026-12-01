@@ -1,4 +1,4 @@
-import { formatValue, parseCSV, parseDelimited, stringifyCSV } from './csv.ts';
+import { formatValue, inferValue, parseCSV, parseDelimited, stringifyCSV } from './csv.ts';
 import { getColumnName } from './getColumnName.ts';
 import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
 import { SpreadsheetHistory } from './SpreadsheetHistory.ts';
@@ -216,7 +216,8 @@ type SpreadsheetEdit = {
   /**
    * Loads values from CSV, starting at A1.
    *
-   * Alternatively, loads from multiple CSV files, as returned by `toCSV({ multiple: true })`. Every file is optional.
+   * Alternatively, loads from multiple CSV files, as returned by `toCSV({ multiple: true })`. The `values` file is
+   * required and other files are optional.
    *
    * @param textOrFiles CSV text of values, or multiple CSV files.
    */
@@ -231,8 +232,8 @@ type SpreadsheetEdit = {
 
 /**
  * Multiple CSV files of a spreadsheet, as returned by `toCSV({ multiple: true })`. Every file starts at A1 and has the
- * same dimension, which covers every cell with a value, formatting, border or allowed values. Every file is empty
- * (`''`) if there is nothing to save.
+ * same number of columns, which covers every cell with a value, formatting, border or allowed values, and every column
+ * with a non-default width. Every file is empty (`''`) if there is nothing to save.
  *
  * - `values`: cell values.
  * - `formattings`: formatting of each cell as JSON, with only properties which are set, e.g.
@@ -242,14 +243,23 @@ type SpreadsheetEdit = {
  *   below.
  * - `allowedValues`: allowed values of each cell as a JSON array, e.g. `["abc",123,true]`, or `["","abc"]` if the
  *   cell can be empty.
+ * - `columnWidths`: a single row with the width of each column in pixels, e.g. `100,120.5,100`. It covers every column
+ *   with a non-default width, and has the same number of columns as other files.
  */
-type SpreadsheetCSVFiles = { values: string; formattings: string; borders: string; allowedValues: string };
-/** Multiple CSV files to load, every file is optional. */
-type SpreadsheetCSVFilesInput = Partial<Readonly<SpreadsheetCSVFiles>>;
+type SpreadsheetCSVFiles = {
+  values: string;
+  formattings: string;
+  borders: string;
+  allowedValues: string;
+  columnWidths: string;
+};
+/** Multiple CSV files to load, `values` is required and other files are optional. */
+type SpreadsheetCSVFilesInput = Readonly<Pick<SpreadsheetCSVFiles, 'values'>> &
+  Partial<Readonly<Omit<SpreadsheetCSVFiles, 'values'>>>;
 type ToCSVInit = { multiple?: boolean | undefined };
 
 const BORDER_SIDES = ['top', 'left'] as const;
-const CSV_FILE_NAMES = ['values', 'formattings', 'borders', 'allowedValues'] as const;
+const CSV_FILE_NAMES = ['values', 'formattings', 'borders', 'allowedValues', 'columnWidths'] as const;
 
 const NUMBER_FORMATS = ['currency', 'date', 'datetime', 'duration', 'percent'] as const;
 
@@ -1343,8 +1353,8 @@ class Spreadsheet extends EventTarget {
   /**
    * Serializes the values of the spreadsheet into CSV.
    *
-   * With `{ multiple: true }`, serializes into multiple CSV files: values, formattings, borders and allowed values (see
-   * `SpreadsheetCSVFiles`). Merged cells and column widths are not included.
+   * With `{ multiple: true }`, serializes into multiple CSV files: values, formattings, borders, allowed values and
+   * column widths (see `SpreadsheetCSVFiles`). Merged cells are not included.
    */
   toCSV(init?: { multiple?: false | undefined }): string;
   toCSV(init: { multiple: true }): SpreadsheetCSVFiles;
@@ -1357,7 +1367,8 @@ class Spreadsheet extends EventTarget {
       return values;
     }
 
-    // All files have the same dimension, covering every cell with a value, formatting, border or allowed values.
+    // All files have the same number of columns, covering every cell with a value, formatting, border or allowed values,
+    // and every column with a non-default width.
     let csvWidth = width;
     let csvHeight = height;
 
@@ -1367,6 +1378,13 @@ class Spreadsheet extends EventTarget {
         csvHeight = Math.max(csvHeight, Math.floor(key / this.columnCount) + 1);
       }
     }
+
+    this.#columnWidths.forEach(
+      (columnWidth, x) => columnWidth !== COLUMN_WIDTH && (csvWidth = Math.max(csvWidth, x + 1))
+    );
+
+    // If only column widths are saved, other files have a single empty row, so they have the same number of columns.
+    csvWidth && (csvHeight = Math.max(csvHeight, 1));
 
     const stringify = (getCell: (x: number, y: number) => CellValue): string => {
       const rows: CellValue[][] = [];
@@ -1401,7 +1419,8 @@ class Spreadsheet extends EventTarget {
         const allowedValues = this.#allowedValues.get(y * this.columnCount + x);
 
         return allowedValues ? JSON.stringify(allowedValues) : '';
-      })
+      }),
+      columnWidths: csvWidth ? stringifyCSV([this.#columnWidths.slice(0, csvWidth)]) : ''
     };
   }
 
@@ -1421,7 +1440,8 @@ class Spreadsheet extends EventTarget {
    * `load` set to `true`, as loading is not meant to be undoable. Cells outside of this spreadsheet are ignored.
    *
    * Values are loaded first, so formattings of empty cells are ignored. Borders and allowed values are only added, and
-   * the values of cells are kept as-is, even if not one of the allowed values.
+   * the values of cells are kept as-is, even if not one of the allowed values. Column widths, if any, must be a single
+   * row of non-negative numbers, are set after the content is loaded and are not rolled back.
    */
   #loadCSV(textOrFiles: string | SpreadsheetCSVFilesInput): void {
     const files: SpreadsheetCSVFilesInput = typeof textOrFiles === 'string' ? { values: textOrFiles } : textOrFiles;
@@ -1431,13 +1451,38 @@ class Spreadsheet extends EventTarget {
     }
 
     for (const name of CSV_FILE_NAMES) {
-      if (files[name] !== undefined && typeof files[name] !== 'string') {
+      if (
+        name === 'values'
+          ? typeof files[name] !== 'string'
+          : files[name] !== undefined && typeof files[name] !== 'string'
+      ) {
         throw new TypeError(`CSV file "${name}" must be a string.`);
       }
     }
 
+    // Validates column widths before loading anything.
+    const columnWidthRows = parseDelimited(files.columnWidths || '', ',');
+
+    if (columnWidthRows.length > 1) {
+      throw new TypeError('Invalid column widths: Column widths must be a single row.');
+    }
+
+    const columnWidths = (columnWidthRows[0] || []).map((text, x) => {
+      text = text.trim();
+
+      const width = inferValue(text);
+
+      if (!is(nonNegativeFiniteSchema, width)) {
+        throw new TypeError(
+          `Invalid column width at ${getColumnName(x)}1: Column width must be a non-negative finite number, got "${text}".`
+        );
+      }
+
+      return width;
+    });
+
     // CSV rows may have different lengths, set them row by row.
-    parseCSV(files.values || '')
+    parseCSV(files.values)
       .slice(0, this.rowCount)
       .forEach((row, y) => row.length && this.#setValues(0, y, [row]));
 
@@ -1461,6 +1506,8 @@ class Spreadsheet extends EventTarget {
     );
 
     (this.#transaction as { load: boolean }).load = true;
+
+    columnWidths.slice(0, this.columnCount).forEach((width, x) => this.setColumnWidth(x, width));
   }
 
   /**

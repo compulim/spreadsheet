@@ -484,6 +484,7 @@ describe('Workbook', () => {
       edit.setBorder(1, 0, 1, 1, new Set(['top', 'left']));
       edit.setAllowedValues(1, 0, ['', 'b', 123, true]);
     });
+    first.setColumnWidth(2, 50);
 
     const zip = await workbook.toZip({ multiple: true });
     // Keeps the byte order mark.
@@ -495,15 +496,18 @@ describe('Workbook', () => {
       'First.formattings.csv',
       'First.borders.csv',
       'First.allowedValues.csv',
+      'First.columnWidths.csv',
       'Empty.csv',
       'Empty.formattings.csv',
       'Empty.borders.csv',
-      'Empty.allowedValues.csv'
+      'Empty.allowedValues.csv',
+      'Empty.columnWidths.csv'
     ]);
-    assert.equal(entries['First.csv'], '\ufeffa,b\r\n');
-    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}",\r\n');
-    assert.equal(entries['First.borders.csv'], '\ufeff,top left\r\n');
-    assert.equal(entries['First.allowedValues.csv'], '\ufeff,"["""",""b"",123,true]"\r\n');
+    assert.equal(entries['First.csv'], '\ufeffa,b,\r\n');
+    assert.equal(entries['First.formattings.csv'], '\ufeff"{""bold"":true,""italic"":true}",,\r\n');
+    assert.equal(entries['First.borders.csv'], '\ufeff,top left,\r\n');
+    assert.equal(entries['First.allowedValues.csv'], '\ufeff,"["""",""b"",123,true]",\r\n');
+    assert.equal(entries['First.columnWidths.csv'], '\ufeff100,100,50\r\n');
 
     const loaded = await Workbook.fromZip(zip);
 
@@ -512,6 +516,7 @@ describe('Workbook', () => {
       ['First', 'Empty']
     );
     assert.deepEqual(loaded.spreadsheets[0].toCSV({ multiple: true }), first.toCSV({ multiple: true }));
+    assert.equal(loaded.spreadsheets[0].getColumnWidth(2), 50);
     assert.equal(loaded.spreadsheets[1].toCSV(), '');
   });
 
