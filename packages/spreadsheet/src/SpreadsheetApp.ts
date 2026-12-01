@@ -1571,7 +1571,18 @@ class SpreadsheetApp extends HTMLElement {
         break;
 
       case 'End':
-        delta = [this.#columnCount - 1 - column, ctrlKey ? this.#rowCount - 1 - row : 0];
+        if (ctrlKey) {
+          // Ctrl+End jumps to the last used row and column (the bottom-right cell of the used area), same as Excel.
+          const { width, height } = this.#spreadsheet.getUsedSize();
+          const last = { column: Math.max(0, width - 1), row: Math.max(0, height - 1) };
+
+          event.preventDefault();
+          shiftKey ? this.#select(this.#spreadsheet.selection.activeCell, last) : this.#select(last);
+
+          return;
+        }
+
+        delta = [this.#columnCount - 1 - column, 0];
         break;
 
       case 'Enter':
@@ -2005,31 +2016,46 @@ class SpreadsheetApp extends HTMLElement {
   #clearSelection() {
     const spreadsheet = this.#spreadsheet;
 
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
-    let skipped = false;
+    const { left, top } = this.#spreadsheet.selection.range;
+    // Cells after the last used row/column are already empty, skip them so clearing a large selection is fast.
+    const { right, bottom } = this.#clipToUsedArea(this.#spreadsheet.selection.range);
 
     spreadsheet.edit(edit => {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
-          if (this.#isEditable(column, row)) {
-            this.#isAllowed(column, row, '') && edit.setValues(column, row, [['']]);
-          } else {
-            skipped = true;
-          }
+          this.#isEditable(column, row) && this.#isAllowed(column, row, '') && edit.setValues(column, row, [['']]);
         }
       }
     });
 
-    skipped && this.dispatchEvent(new CustomEvent('lockedit', { detail: this.#spreadsheet.selection.activeCell }));
+    // Locked cells are the leading rows and columns, the selection has locked cells if its top-left cell is locked.
+    !this.#isEditable(left, top) &&
+      this.dispatchEvent(new CustomEvent('lockedit', { detail: this.#spreadsheet.selection.activeCell }));
   }
 
   // #endregion
 
   // #region Clipboard
 
+  /**
+   * Returns the range clipped to the used area (from A1 to the last used row/column), keeping at least its top-left
+   * cell, so empty cells after the last used row/column are skipped.
+   */
+  #clipToUsedArea({ left, top, right, bottom }: CellRange): CellRange {
+    const { width, height } = this.#spreadsheet.getUsedSize();
+
+    return {
+      left,
+      top,
+      right: Math.max(left, Math.min(right, width - 1)),
+      bottom: Math.max(top, Math.min(bottom, height - 1))
+    };
+  }
+
+  /** Returns values of the selection, up to the last used row/column. */
   #getSelectedValues(): CellValue[][] {
     const spreadsheet = this.#spreadsheet;
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, top, right, bottom } = this.#clipToUsedArea(this.#spreadsheet.selection.range);
 
     const values: CellValue[][] = [];
 
@@ -2055,8 +2081,9 @@ class SpreadsheetApp extends HTMLElement {
 
     event.preventDefault();
 
+    // Only copies up to the last used row/column, e.g. after selecting all cells.
     const values = this.#getSelectedValues();
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, top, right, bottom } = this.#clipToUsedArea(this.#spreadsheet.selection.range);
     // Formatting (excluding borders) is embedded in the HTML flavor only, so plain text editors get plain values.
     const formattings = this.#spreadsheet.getFormattings(left, top, right - left + 1, bottom - top + 1);
 

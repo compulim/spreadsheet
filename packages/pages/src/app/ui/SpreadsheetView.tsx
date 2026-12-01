@@ -53,13 +53,18 @@ function isFormattingAppliedToSelection(
   predicate: (formatting: CellFormatting | undefined) => boolean
 ) {
   const { activeCell, range } = spreadsheet.selection;
-  const width = range.right - range.left + 1;
-  const height = range.bottom - range.top + 1;
-  const formattings = spreadsheet.getFormattings(range.left, range.top, width, height);
+  const usedSize = spreadsheet.getUsedSize();
+  // Cells after the last used row/column are empty, skip them so selecting all cells is fast.
+  const right = Math.min(range.right, usedSize.width - 1);
+  const bottom = Math.min(range.bottom, usedSize.height - 1);
+  const formattings =
+    right >= range.left && bottom >= range.top
+      ? spreadsheet.getFormattings(range.left, range.top, right - range.left + 1, bottom - range.top + 1)
+      : [];
   let hasContent = false;
 
-  for (let row = range.top; row <= range.bottom; row++) {
-    for (let column = range.left; column <= range.right; column++) {
+  for (let row = range.top; row <= bottom; row++) {
+    for (let column = range.left; column <= right; column++) {
       if ((spreadsheet.getValue(column, row) ?? '') !== '') {
         hasContent = true;
 
