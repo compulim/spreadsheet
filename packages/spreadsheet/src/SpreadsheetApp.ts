@@ -1814,12 +1814,12 @@ class SpreadsheetApp extends HTMLElement {
   }
 
   /**
-   * Returns the columns to resize when resizing a column: all selected columns if the column is part of a whole-column selection, otherwise only the column.
+   * Returns the columns to resize when resizing a column: all columns spanned by the selection if the column is part of it, otherwise only the column.
    */
   #columnsToResize(column: number): number[] {
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, right } = this.#spreadsheet.selection.range;
 
-    if (top === 0 && bottom === this.#rowCount - 1 && column >= left && column <= right) {
+    if (column >= left && column <= right) {
       return Array.from({ length: right - left + 1 }, (_, index) => left + index);
     }
 
