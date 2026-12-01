@@ -27,6 +27,7 @@ import {
 } from 'valibot';
 import { type Highlight, highlightSchema, parseHighlight, stringifyHighlight } from './highlight.ts';
 import { COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
+import changeEventMergeUndo from './private/changeEventMergeUndo.ts';
 import changeEventUndo from './private/changeEventUndo.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
@@ -457,6 +458,10 @@ class Spreadsheet extends EventTarget {
 
   /** Changes on every transaction with changes, restored by undo and redo. */
   #version: string = mathRandomString();
+
+  /** Changes and versions of undo objects returned by `edit()`, to merge them. */
+  #undoTransactions: WeakMap<SpreadsheetUndo, { changes: CellChange[]; previousVersion: string; version: string }> =
+    new WeakMap();
 
   /** Undo history, built by subscribing to the `change` event. */
   #history: SpreadsheetHistory;
@@ -1773,12 +1778,20 @@ class Spreadsheet extends EventTarget {
    * If a listener calls `preventDefault()` on the `change` event, all of its changes are rolled back (except column
    * widths set by `loadJSON()`), the version is restored, it is not added to the undo history, and the returned `undo()`
    * does nothing.
-   * Calling `edit()` inside a transaction joins it, the returned object cannot undo it separately.
+   * Calling `edit()` inside a transaction joins it, the returned object cannot undo it separately, and `init` is ignored.
+   *
+   * With `init.mergePreviousUndo`, once the transaction is committed, it is merged with the previous transaction in the
+   * undo history: `undo()` reverts both, and `redo()` re-applies both. Merged transactions can be merged again, e.g.
+   * typing character by character. Nothing is merged if the undo history is empty, the transaction has no changes, or it
+   * loads CSV or JSON. The returned `undo()` only reverts this transaction.
    *
    * The returned `undo()` reverts the changes of the transaction and restores the
    * version before it. It throws if the spreadsheet is not at the version right after the transaction.
    */
-  edit(callback: (edit: SpreadsheetEdit) => void): SpreadsheetUndo {
+  edit(
+    callback: (edit: SpreadsheetEdit) => void,
+    init?: { mergePreviousUndo?: boolean | undefined } | undefined
+  ): SpreadsheetUndo {
     let active = true;
 
     const functions: Record<keyof SpreadsheetEdit, Function> = {
@@ -1845,6 +1858,16 @@ class Spreadsheet extends EventTarget {
 
     changeEventUndo.set(event, undo);
 
+    init?.mergePreviousUndo &&
+      changeEventMergeUndo.set(event, previousUndo => {
+        const previous = this.#undoTransactions.get(previousUndo);
+
+        // Only consecutive transactions can be merged.
+        return previous && previous.version === previousVersion
+          ? this.#createUndo([...previous.changes, ...changes], previous.previousVersion, version)
+          : undefined;
+      });
+
     if (changes.length && !this.#dispatchChange(event)) {
       // The `change` event was canceled, as if nothing had happened.
       this.#apply([...changes].reverse(), true);
@@ -1857,7 +1880,7 @@ class Spreadsheet extends EventTarget {
   }
 
   #createUndo(changes: CellChange[], previousVersion: string, version: string): SpreadsheetUndo {
-    return {
+    const undo: SpreadsheetUndo = {
       undo: () => {
         this.#replay(changes, true, version, previousVersion);
 
@@ -1870,6 +1893,10 @@ class Spreadsheet extends EventTarget {
         };
       }
     };
+
+    this.#undoTransactions.set(undo, { changes, previousVersion, version });
+
+    return undo;
   }
 
   /**

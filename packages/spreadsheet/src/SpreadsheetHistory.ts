@@ -1,11 +1,13 @@
 import type { Spreadsheet, SpreadsheetRedo, SpreadsheetUndo } from './Spreadsheet.ts';
 import type { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+import changeEventMergeUndo from './private/changeEventMergeUndo.ts';
 import changeEventUndo from './private/changeEventUndo.ts';
 
 /**
  * Undo/redo history of a `Spreadsheet`. It remembers the `undo()` objects of `edit()` transactions (from the `change`
  * event) and the `redo()` objects returned by undoing them. Loading from CSV clears the history. Canceled `change`
- * events (`preventDefault()`) are ignored.
+ * events (`preventDefault()`) are ignored. A transaction made with `mergePreviousUndo` replaces the last undo with an
+ * undo of both transactions.
  */
 class SpreadsheetHistory {
   #undoStack: SpreadsheetUndo[] = [];
@@ -44,7 +46,10 @@ class SpreadsheetHistory {
         this.#undoStack = [];
         this.#redoStack = [];
       } else if (undo) {
-        this.#undoStack.push(undo);
+        const previousUndo = this.#undoStack.at(-1);
+        const mergedUndo = previousUndo && changeEventMergeUndo.get(event)?.(previousUndo);
+
+        mergedUndo ? this.#undoStack.splice(-1, 1, mergedUndo) : this.#undoStack.push(undo);
         this.#redoStack = [];
       }
     }
