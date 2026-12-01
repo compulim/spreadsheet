@@ -6,7 +6,7 @@ import { SpreadsheetSelection } from './SpreadsheetSelection.ts';
 
 const toJSON = value => JSON.parse(JSON.stringify(value));
 
-test('calling preventDefault() on the change event reverts the transaction', async () => {
+test('calling preventDefault() on the beforeinput event reverts the transaction', async () => {
   const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
 
   spreadsheet.edit(edit => edit.setValues(0, 0, [['keep']]));
@@ -20,7 +20,7 @@ test('calling preventDefault() on the change event reverts the transaction', asy
 
   const handleChange = event => event.preventDefault();
 
-  spreadsheet.addEventListener('change', handleChange);
+  spreadsheet.addEventListener('beforeinput', handleChange);
 
   spreadsheet.edit(edit => {
     edit.setValues(1, 1, [['a', 'b']]);
@@ -37,18 +37,18 @@ test('calling preventDefault() on the change event reverts the transaction', asy
   assert.equal(historyChangeCount, 0);
 
   // The history only has the first edit.
-  spreadsheet.removeEventListener('change', handleChange);
+  spreadsheet.removeEventListener('beforeinput', handleChange);
   assert.equal(spreadsheet.undo(), true);
   assert.equal(spreadsheet.canUndo, false);
   assert.equal(spreadsheet.getValue(0, 0), undefined);
 });
 
-test('calling preventDefault() on the change event does not adjust the selection for merged cells', () => {
+test('calling preventDefault() on the beforeinput event does not adjust the selection for merged cells', () => {
   const spreadsheet = new Spreadsheet();
   let count = 0;
 
   spreadsheet.selection = new SpreadsheetSelection({ column: 2, row: 2 });
-  spreadsheet.addEventListener('change', event => event.preventDefault());
+  spreadsheet.addEventListener('beforeinput', event => event.preventDefault());
   spreadsheet.addEventListener('selectionchange', () => count++);
   spreadsheet.edit(edit => edit.mergeCells(1, 1, 3, 3));
 
@@ -60,11 +60,11 @@ test('calling preventDefault() on the change event does not adjust the selection
   assert.equal(count, 0);
 });
 
-test('calling preventDefault() on the change event of undo and redo cancels them', () => {
+test('calling preventDefault() on the beforeinput event of undo and redo cancels them', () => {
   const spreadsheet = new Spreadsheet();
   let prevent = false;
 
-  spreadsheet.addEventListener('change', event => prevent && event.preventDefault());
+  spreadsheet.addEventListener('beforeinput', event => prevent && event.preventDefault());
   spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
 
   const { version } = spreadsheet;
@@ -98,11 +98,11 @@ test('calling preventDefault() on the change event of undo and redo cancels them
   assert.equal(spreadsheet.getValue(0, 0), 'a');
 });
 
-test('calling preventDefault() on the change event of loading does not clear the history', () => {
+test('calling preventDefault() on the beforeinput event of loading does not clear the history', () => {
   const spreadsheet = new Spreadsheet();
 
   spreadsheet.edit(edit => edit.setValues(0, 0, [['a']]));
-  spreadsheet.addEventListener('change', event => event.preventDefault());
+  spreadsheet.addEventListener('beforeinput', event => event.preventDefault());
   spreadsheet.edit(edit => edit.loadCSV('x,y'));
 
   assert.equal(spreadsheet.getValue(0, 0), 'a');

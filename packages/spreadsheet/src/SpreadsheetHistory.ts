@@ -1,27 +1,30 @@
-import type { SpreadsheetRedo, SpreadsheetUndo } from './Spreadsheet.ts';
-
 /**
- * Undo/redo history of a `Spreadsheet`. It remembers the `undo()` objects of committed `edit()` transactions and the
- * `redo()` objects returned by undoing them. The spreadsheet pushes to it only after a `change` event was not canceled.
+ * Undo/redo history of a `Spreadsheet`: two stacks of committed transactions. The spreadsheet replays the entries and
+ * moves them between the stacks only after the `beforeinput` event was not canceled.
  */
-class SpreadsheetHistory {
-  #undoStack: SpreadsheetUndo[] = [];
+class SpreadsheetHistory<T> {
+  #undoStack: T[] = [];
 
-  #redoStack: SpreadsheetRedo[] = [];
+  #redoStack: T[] = [];
 
-  /** Whether `undo()` has anything to revert. */
+  /** Whether there is an entry to undo. */
   get canUndo(): boolean {
     return this.#undoStack.length > 0;
   }
 
-  /** Whether `redo()` has anything to re-apply. */
+  /** Whether there is an entry to redo. */
   get canRedo(): boolean {
     return this.#redoStack.length > 0;
   }
 
-  /** Last undo of the undo stack. */
-  get lastUndo(): SpreadsheetUndo | undefined {
+  /** Entry to undo next. */
+  get nextUndo(): T | undefined {
     return this.#undoStack.at(-1);
+  }
+
+  /** Entry to redo next. */
+  get nextRedo(): T | undefined {
+    return this.#redoStack.at(-1);
   }
 
   /** Clears the undo and redo stacks. */
@@ -30,48 +33,24 @@ class SpreadsheetHistory {
     this.#redoStack = [];
   }
 
-  /**
-   * Adds the undo of a new transaction, clearing the redo stack. If `replaceLast`, it replaces the last undo instead.
-   */
-  push(undo: SpreadsheetUndo, replaceLast: boolean): void {
-    replaceLast ? this.#undoStack.splice(-1, 1, undo) : this.#undoStack.push(undo);
+  /** Adds a new entry to undo, clearing the redo stack. */
+  push(entry: T): void {
+    this.#undoStack.push(entry);
     this.#redoStack = [];
   }
 
-  /**
-   * Reverts the last transaction.
-   *
-   * @returns `false` if there is nothing to undo or it was not undone (e.g. the `change` event was canceled).
-   */
-  undo(): boolean {
-    const redo = this.#undoStack.at(-1)?.undo();
+  /** Moves the entry to undo next to the redo stack, after it was undone. */
+  undo(): void {
+    const entry = this.#undoStack.pop();
 
-    if (!redo) {
-      return false;
-    }
-
-    this.#undoStack.pop();
-    this.#redoStack.push(redo);
-
-    return true;
+    entry && this.#redoStack.push(entry);
   }
 
-  /**
-   * Re-applies the last undone transaction.
-   *
-   * @returns `false` if there is nothing to redo or it was not redone (e.g. the `change` event was canceled).
-   */
-  redo(): boolean {
-    const undo = this.#redoStack.at(-1)?.redo();
+  /** Moves the entry to redo next to the undo stack, after it was redone. */
+  redo(): void {
+    const entry = this.#redoStack.pop();
 
-    if (!undo) {
-      return false;
-    }
-
-    this.#redoStack.pop();
-    this.#undoStack.push(undo);
-
-    return true;
+    entry && this.#undoStack.push(entry);
   }
 }
 

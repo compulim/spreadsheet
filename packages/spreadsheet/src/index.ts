@@ -25,10 +25,9 @@ export {
   type SpreadsheetCSVFiles,
   type SpreadsheetCSVFilesInput,
   type SpreadsheetEdit,
-  type SpreadsheetEditInit,
   type SpreadsheetJSON,
   type ToCSVInit
 } from './Spreadsheet.ts';
 export { SpreadsheetApp } from './SpreadsheetApp.ts';
-export { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
+export { SpreadsheetInputEvent, type SpreadsheetInputType } from './SpreadsheetInputEvent.ts';
 export { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';

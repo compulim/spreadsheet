@@ -12,7 +12,7 @@ test('setAllowedValues trims strings, keeps an empty string and ignores duplicat
   const spreadsheet = new Spreadsheet({ columnCount: 5, rowCount: 5 });
   let changes;
 
-  spreadsheet.addEventListener('change', event => (changes = event.changes));
+  spreadsheet.addEventListener('input', event => (changes = event.changes));
   spreadsheet.edit(edit => edit.setAllowedValues(1, 2, [' apple ', 'banana', '', 'apple', ' ', 1, true]));
 
   assert.deepEqual(spreadsheet.getAllowedValues(1, 2), ['apple', 'banana', '', 1, true]);
@@ -61,7 +61,7 @@ test('setAllowedValues sets a value not in the list to the first allowed value',
   let changes;
 
   spreadsheet.edit(edit => edit.setValues(0, 0, [['x']]));
-  spreadsheet.addEventListener('change', event => (changes = event.changes));
+  spreadsheet.addEventListener('input', event => (changes = event.changes));
   spreadsheet.edit(edit => edit.setAllowedValues(0, 0, ['a', 'b']));
 
   assert.equal(spreadsheet.getValue(0, 0), 'a');
@@ -108,7 +108,7 @@ test('setAllowedValues without changes does not dispatch change', () => {
   let count = 0;
 
   spreadsheet.edit(edit => edit.setAllowedValues(0, 0, ['a', 'b']));
-  spreadsheet.addEventListener('change', () => count++);
+  spreadsheet.addEventListener('input', () => count++);
   spreadsheet.edit(edit => edit.setAllowedValues(0, 0, ['a', 'b ']));
 
   assert.equal(count, 0);

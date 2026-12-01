@@ -253,7 +253,7 @@ test('merge change has the new and previous size of the merged cell', () => {
   const spreadsheet = new Spreadsheet();
   const events = [];
 
-  spreadsheet.addEventListener('change', ({ changes }) =>
+  spreadsheet.addEventListener('input', ({ changes }) =>
     events.push(
       ...changes.map(({ x, y, merge, previousMerge }) => ({
         x,
