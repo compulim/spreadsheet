@@ -26,9 +26,9 @@ import {
   unknown
 } from 'valibot';
 import { type Highlight, highlightSchema, parseHighlight, stringifyHighlight } from './highlight.ts';
-import { COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
-import changeEventMergeUndo from './private/changeEventMergeUndo.ts';
-import changeEventUndo from './private/changeEventUndo.ts';
+import { CHANGE_EVENT_LOOP_LIMIT, COLUMN_COUNT, COLUMN_WIDTH, ROW_COUNT } from './constants.ts';
+import changeCommitted from './private/changeCommitted.ts';
+import reportError from './private/reportError.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
 const isReadonlyArray: (value: unknown) => value is readonly unknown[] = Array.isArray;
@@ -71,8 +71,11 @@ type CellAllowedValuesChange = {
 type CellChange = CellValueChange | CellFormattingChange | CellMergeChange | CellBorderChange | CellAllowedValuesChange;
 type SpreadsheetChange = CellChange;
 type CellInput = CellValue | null | undefined;
-type SpreadsheetUndo = { undo(): SpreadsheetRedo };
-type SpreadsheetRedo = { redo(): SpreadsheetUndo };
+/** Reverts a transaction. Returns `undefined` if it was not reverted, e.g. the `change` event was canceled. */
+type SpreadsheetUndo = { undo(): SpreadsheetRedo | undefined };
+/** Re-applies a transaction. Returns `undefined` if it was not re-applied, e.g. the `change` event was canceled. */
+type SpreadsheetRedo = { redo(): SpreadsheetUndo | undefined };
+type SpreadsheetEditInit = { mergePreviousUndo?: boolean | undefined };
 type CellUpdater = (value: CellValue | undefined, x: number, y: number) => CellInput;
 type CellAlign = 'left' | 'center' | 'right';
 type CellNumberFormat = 'currency' | 'date' | 'datetime' | 'duration' | 'percent';
@@ -409,12 +412,17 @@ function isSameSelection(
  * });
  * ```
  *
- * When the transaction ends, a single `change` event (`SpreadsheetChangeEvent`) is dispatched with all changes, in order.
- * Each change has a `type` (`'value'`, `'formatting'`, `'border'`, `'merge'` or `'allowedValues'`) and carries both the
- * new and previous values, so listeners (e.g. an undo history) know exactly what was modified. If the callback throws,
- * all of its changes are rolled back and no event is dispatched. If a listener calls `preventDefault()` on the event,
- * all of its changes are rolled back, the version is restored and nothing goes to the undo history, as if nothing had
- * happened. The same applies to the `change` event of an undo or redo.
+ * When the transaction ends, a single `change` event (`SpreadsheetChangeEvent`) is dispatched with all changes, in order,
+ * before they are applied: listeners still see the spreadsheet as it was. Each change has a `type` (`'value'`,
+ * `'formatting'`, `'border'`, `'merge'` or `'allowedValues'`) and carries both the new and previous values, so listeners
+ * know exactly what will be modified. If the callback throws, all of its changes are rolled back and no event is
+ * dispatched. If a listener calls `preventDefault()` on the event, the changes are not applied, the version is kept and
+ * nothing goes to the undo history, as if nothing had happened. Otherwise, the changes are applied after all listeners
+ * are called. The same applies to the `change` event of an undo or redo.
+ *
+ * `edit()` called in a `change` event listener is queued, and runs after the changes of the event are applied (or not,
+ * if canceled), with its own `change` event and undo history entry. It throws if `change` event listeners keep calling
+ * `edit()` more than 100 times in a row, which is likely an infinite loop.
  *
  * Every transaction with changes gives the spreadsheet a new `version` (a GUID). Undoing a transaction restores the
  * version before it, and redoing restores the version after it.
@@ -462,8 +470,19 @@ class Spreadsheet extends EventTarget {
   #undoTransactions: WeakMap<SpreadsheetUndo, { changes: CellChange[]; previousVersion: string; version: string }> =
     new WeakMap();
 
-  /** Undo history, built by subscribing to the `change` event. */
-  #history: SpreadsheetHistory;
+  #history: SpreadsheetHistory = new SpreadsheetHistory();
+
+  /**
+   * Whether a transaction, undo or redo is being committed: from its `change` event until the undo history and selection
+   * are updated. Meanwhile, `edit()` is queued, and `undo()` and `redo()` do nothing.
+   */
+  #committing = false;
+
+  /** Loop of the last `change` event, incremented by every `edit()` called in a `change` event listener. */
+  #loop = 0;
+
+  /** `edit()` called in `change` event listeners, to run after the event. */
+  #queue: { callback: (edit: SpreadsheetEdit) => void; init: SpreadsheetEditInit | undefined; loop: number }[] = [];
 
   #historyChangeScheduled = false;
 
@@ -486,27 +505,42 @@ class Spreadsheet extends EventTarget {
     this.rowCount = rowCount;
 
     this.#columnWidths = new Array(columnCount).fill(columnWidth);
-
-    this.#history = new SpreadsheetHistory(this);
   }
 
   /**
-   * Dispatches the `change` event. Unless it was canceled, updates the selection and schedules `historychange`.
+   * Dispatches the `change` event, before its changes are applied.
    *
-   * @returns `false` if the event was canceled, the caller must revert the changes.
+   * @returns `false` if the event was canceled, the caller must not apply the changes.
    */
-  #dispatchChange(event: SpreadsheetChangeEvent): boolean {
-    if (!this.dispatchEvent(event)) {
-      return false;
+  #dispatchChange(event: SpreadsheetChangeEvent, loop: number): boolean {
+    this.#loop = loop;
+
+    return this.dispatchEvent(event);
+  }
+
+  /** Runs a transaction, undo or redo, with `edit()` queued and `undo()`/`redo()` disabled meanwhile. */
+  #commit<T>(fn: () => T): T {
+    this.#committing = true;
+
+    try {
+      return fn();
+    } finally {
+      this.#committing = false;
     }
+  }
+
+  /**
+   * After the changes of a `change` event are applied, notifies the app, updates the selection and schedules
+   * `historychange`.
+   */
+  #committed(event: SpreadsheetChangeEvent, isEdit: boolean): void {
+    changeCommitted.get(this)?.forEach(callback => callback(event, isEdit));
 
     // Merged cells may have been added or removed, the selection must cover whole merged cells.
     event.changes.some(({ type }) => type === 'merge') &&
       this.#applySelection(this.#selection.activeCell, this.#requestedRange);
 
     this.#scheduleHistoryChange();
-
-    return true;
   }
 
   #scheduleHistoryChange() {
@@ -609,48 +643,50 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Reverts the last transaction and selects the changed cells.
+   * Reverts the last transaction and selects the changed cells. Never throws.
    *
-   * Returns `false` if there is nothing to undo, or the `change` event was canceled (`preventDefault()`).
+   * Returns `false` if there is nothing to undo, the `change` event was canceled (`preventDefault()`), or it is called
+   * inside the `edit()` callback or while a transaction is being committed (e.g. in a `change` event listener).
    */
   undo(): boolean {
     return this.#undoOrRedo('undo');
   }
 
   /**
-   * Re-applies the last undone transaction and selects the changed cells.
+   * Re-applies the last undone transaction and selects the changed cells. Never throws.
    *
-   * Returns `false` if there is nothing to redo, or the `change` event was canceled (`preventDefault()`).
+   * Returns `false` if there is nothing to redo, the `change` event was canceled (`preventDefault()`), or it is called
+   * inside the `edit()` callback or while a transaction is being committed (e.g. in a `change` event listener).
    */
   redo(): boolean {
     return this.#undoOrRedo('redo');
   }
 
   #undoOrRedo(action: 'undo' | 'redo'): boolean {
+    if (this.#transaction || this.#committing) {
+      return false;
+    }
+
+    const result = this.#commit(() => this.#history[action]());
+
+    this.#drainQueue();
+
+    return result;
+  }
+
+  /** Selects the cells changed by an undo or redo. */
+  #selectChangedCells(changes: readonly CellChange[]): void {
     const cells: CellPosition[] = [];
 
-    const handleChange = (event: Event) => {
-      for (const change of (event as SpreadsheetChangeEvent).changes) {
-        if (change.type === 'merge') {
-          // All cells of a merged cell are involved, not only the cells with content.
-          const { width, height } = (change.merge || change.previousMerge)!;
+    for (const change of changes) {
+      if (change.type === 'merge') {
+        // All cells of a merged cell are involved, not only the cells with content.
+        const { width, height } = (change.merge || change.previousMerge)!;
 
-          cells.push({ column: change.x, row: change.y }, { column: change.x + width - 1, row: change.y + height - 1 });
-        } else if (change.type !== 'border') {
-          cells.push({ column: change.x, row: change.y });
-        }
+        cells.push({ column: change.x, row: change.y }, { column: change.x + width - 1, row: change.y + height - 1 });
+      } else if (change.type !== 'border') {
+        cells.push({ column: change.x, row: change.y });
       }
-    };
-
-    // The replay is a single transaction, dispatching a single `change` event synchronously.
-    this.addEventListener('change', handleChange);
-
-    try {
-      if (!this.#history[action]()) {
-        return false;
-      }
-    } finally {
-      this.removeEventListener('change', handleChange);
     }
 
     if (cells.length) {
@@ -664,10 +700,6 @@ class Spreadsheet extends EventTarget {
         { left, top, right: Math.max(...columns), bottom: Math.max(...rows) }
       );
     }
-
-    this.#scheduleHistoryChange();
-
-    return true;
   }
 
   /** Version of the spreadsheet, a GUID replaced on every transaction with changes. */
@@ -1774,19 +1806,60 @@ class Spreadsheet extends EventTarget {
    * (`SpreadsheetChangeEvent`) is dispatched with all changes, unless nothing changed.
    *
    * If the callback throws, all of its changes are rolled back, no event is dispatched, and the error is rethrown.
-   * If a listener calls `preventDefault()` on the `change` event, all of its changes are rolled back (except column
-   * widths set by `loadJSON()`), the version is restored and it is not added to the undo history.
+   * The `change` event is dispatched before the changes are applied. If a listener calls `preventDefault()`, they are
+   * not applied (except column widths set by `loadJSON()`, which are applied immediately), the version is kept and
+   * nothing goes to the undo history. Otherwise, they are applied after all listeners are called.
    * Calling `edit()` inside a transaction joins it, and `init` is ignored.
+   *
+   * Calling `edit()` in a `change` event listener (or any listener while a transaction is being committed, e.g.
+   * `selectionchange`) queues it: it runs after the event is done and its changes applied (or not, if canceled), and
+   * the undo history updated, as a separate transaction with its own `change` event. If `change` event listeners keep
+   * calling `edit()` for more than 100 events in a row, `edit()` throws, as it is likely an infinite loop. Errors thrown
+   * by queued callbacks are reported (like errors in event listeners), not thrown to the caller of the first `edit()`.
    *
    * With `init.mergePreviousUndo`, once the transaction is committed, it is merged with the previous transaction in the
    * undo history: `undo()` reverts both, and `redo()` re-applies both. Merged transactions can be merged again, e.g.
    * typing character by character. Nothing is merged if the undo history is empty, the transaction has no changes, or it
    * loads CSV or JSON.
    */
-  edit(
-    callback: (edit: SpreadsheetEdit) => void,
-    init?: { mergePreviousUndo?: boolean | undefined } | undefined
-  ): void {
+  edit(callback: (edit: SpreadsheetEdit) => void, init?: SpreadsheetEditInit | undefined): void {
+    if (this.#transaction) {
+      // Joins the current transaction.
+      return this.#edit(callback, init, this.#loop);
+    } else if (this.#committing) {
+      const loop = this.#loop + 1;
+
+      if (loop > CHANGE_EVENT_LOOP_LIMIT) {
+        throw new Error(
+          `edit() was called in "change" event listeners for more than ${CHANGE_EVENT_LOOP_LIMIT} events in a row, it is likely an infinite loop.`
+        );
+      }
+
+      // Note: listeners called before the current listener will not know about this edit until its own `change` event.
+      this.#queue.push({ callback, init, loop });
+
+      return;
+    }
+
+    this.#commit(() => this.#edit(callback, init, 0));
+    this.#drainQueue();
+  }
+
+  /** Runs `edit()` queued by `change` event listeners, including the ones queued meanwhile. */
+  #drainQueue(): void {
+    for (let entry; (entry = this.#queue.shift());) {
+      const { callback, init, loop } = entry;
+
+      try {
+        this.#commit(() => this.#edit(callback, init, loop));
+      } catch (error) {
+        // The callback came from an event listener, report its error like an error thrown by an event listener.
+        reportError(error);
+      }
+    }
+  }
+
+  #edit(callback: (edit: SpreadsheetEdit) => void, init: SpreadsheetEditInit | undefined, loop: number): void {
     let active = true;
 
     const functions: Record<keyof SpreadsheetEdit, Function> = {
@@ -1838,47 +1911,57 @@ class Spreadsheet extends EventTarget {
       this.#transaction = undefined;
     }
 
-    const { changes } = transaction;
+    const { changes, load } = transaction;
+
+    if (!changes.length) {
+      return;
+    }
+
+    // The changes were applied to know what they are. Revert them, they are only applied if the event is not canceled.
+    this.#apply([...changes].reverse(), true);
+
+    const event = new SpreadsheetChangeEvent('change', { changes, load, spreadsheet: this });
+
+    if (!this.#dispatchChange(event, loop)) {
+      return;
+    }
+
+    this.#apply(changes, false);
+
     const previousVersion = this.#version;
-    const version = changes.length ? mathRandomString() : previousVersion;
+    const version = mathRandomString();
 
     this.#version = version;
 
-    const undo = this.#createUndo(changes, previousVersion, version);
-    const event = new SpreadsheetChangeEvent('change', { changes, load: transaction.load, spreadsheet: this });
+    if (load) {
+      this.#history.clear();
+    } else {
+      const { lastUndo } = this.#history;
+      const previous = init?.mergePreviousUndo && lastUndo && this.#undoTransactions.get(lastUndo);
 
-    changeEventUndo.set(event, undo);
-
-    init?.mergePreviousUndo &&
-      changeEventMergeUndo.set(event, previousUndo => {
-        const previous = this.#undoTransactions.get(previousUndo);
-
-        // Only consecutive transactions can be merged.
-        return previous && previous.version === previousVersion
-          ? this.#createUndo([...previous.changes, ...changes], previous.previousVersion, version)
-          : undefined;
-      });
-
-    if (changes.length && !this.#dispatchChange(event)) {
-      // The `change` event was canceled, as if nothing had happened.
-      this.#apply([...changes].reverse(), true);
-      this.#version = previousVersion;
+      // Only consecutive transactions can be merged.
+      previous && previous.version === previousVersion
+        ? this.#history.push(
+            this.#createUndo([...previous.changes, ...changes], previous.previousVersion, version),
+            true
+          )
+        : this.#history.push(this.#createUndo(changes, previousVersion, version), false);
     }
+
+    this.#committed(event, true);
   }
 
   #createUndo(changes: CellChange[], previousVersion: string, version: string): SpreadsheetUndo {
     const undo: SpreadsheetUndo = {
-      undo: () => {
-        this.#replay(changes, true, version, previousVersion);
-
-        return {
-          redo: () => {
-            this.#replay(changes, false, previousVersion, version);
-
-            return this.#createUndo(changes, previousVersion, version);
-          }
-        };
-      }
+      undo: () =>
+        this.#replay(changes, true, version, previousVersion)
+          ? {
+              redo: () =>
+                this.#replay(changes, false, previousVersion, version)
+                  ? this.#createUndo(changes, previousVersion, version)
+                  : undefined
+            }
+          : undefined
     };
 
     this.#undoTransactions.set(undo, { changes, previousVersion, version });
@@ -1887,32 +1970,32 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Reverts or re-applies cell changes, then dispatches a `change` event with the changes in the order
-   * they were applied. If the event is canceled, the changes are reverted and the version is kept at `fromVersion`.
+   * Dispatches a `change` event with the changes in the order they will be applied, then, unless canceled, reverts or
+   * re-applies them and selects the changed cells.
    *
    * @param fromVersion Version the spreadsheet must be at.
    * @param toVersion Version of the spreadsheet afterward.
+   * @returns `false` if nothing was done.
    */
-  #replay(changes: CellChange[], isUndo: boolean, fromVersion: string, toVersion: string): void {
-    if (this.#transaction) {
-      throw new Error('Cannot undo or redo inside edit().');
-    } else if (this.#version !== fromVersion) {
-      throw new Error(`Cannot ${isUndo ? 'undo' : 'redo'}, the spreadsheet has changed since.`);
+  #replay(changes: CellChange[], isUndo: boolean, fromVersion: string, toVersion: string): boolean {
+    // Every transaction goes to the undo history, the version always matches, unless called at the wrong time.
+    if (this.#transaction || this.#version !== fromVersion) {
+      return false;
     }
 
     const ordered = isUndo ? [...changes].reverse() : changes;
+    const event = new SpreadsheetChangeEvent('change', { changes: ordered, load: false, spreadsheet: this });
+
+    if (!this.#dispatchChange(event, 0)) {
+      return false;
+    }
 
     this.#apply(ordered, isUndo);
     this.#version = toVersion;
+    this.#committed(event, false);
+    this.#selectChangedCells(ordered);
 
-    if (
-      ordered.length &&
-      !this.#dispatchChange(new SpreadsheetChangeEvent('change', { changes: ordered, load: false, spreadsheet: this }))
-    ) {
-      // The `change` event was canceled, as if nothing had happened.
-      this.#apply([...ordered].reverse(), !isUndo);
-      this.#version = fromVersion;
-    }
+    return true;
   }
 
   /**
@@ -1985,6 +2068,7 @@ export {
   type SpreadsheetCSVFiles,
   type SpreadsheetCSVFilesInput,
   type SpreadsheetEdit,
+  type SpreadsheetEditInit,
   type SpreadsheetJSON,
   type SpreadsheetRedo,
   type SpreadsheetUndo,

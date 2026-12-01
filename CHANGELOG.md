@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allowed values: `edit.setAllowedValues()` sets a value not in the list to the first allowed value
 - Allowed values: cells with allowed values show a down chevron (also while editing), and can only be emptied if `''` is one of the allowed values (shown as "(Empty)" in the dropdown)
 - Pages: "Allow empty value" checkbox in the "Allowed values" dialog
-- The `change` event (`SpreadsheetChangeEvent`) is cancelable: calling `preventDefault()` reverts the transaction (including undo and redo) and keeps it out of the undo history, as if nothing had happened, also when called on the event re-dispatched by `<spreadsheet-app>` or the workbook
+- The `change` event (`SpreadsheetChangeEvent`) is dispatched before the changes are applied, and is cancelable: calling `preventDefault()` prevents the transaction (including undo and redo) from being applied and keeps it out of the undo history, as if nothing had happened, also when called on the event re-dispatched by `<spreadsheet-app>` or the workbook
 - Pages: the "Lock" toggle is renamed to "Freeze panes", and frozen cells are protected by calling `preventDefault()` on the `change` event, which also cancels formatting, borders, and undo/redo of frozen cells
 - `toCSV({ multiple: true })` serializes into multiple CSV files (`{ values, formattings, borders, allowedValues }`) of the same dimension: formattings as JSON (e.g. `{"bold":true,"italic":true}`), borders as `top` and/or `left` separated by a space (e.g. `top left`, right and bottom borders are the left and top borders of the neighboring cells) and allowed values as a JSON array (e.g. `["","abc",123,true]`); `Spreadsheet.fromCSV()` and `edit.loadCSV()` accept the same object
 - Pages: "Save sheet" and "Save workbook" toolbar menus can save in "multiple CSV files" format (`<sheet>.csv`, `<sheet>.formattings.csv`, `<sheet>.borders.csv` and `<sheet>.allowedValues.csv` in a ZIP file), which can be opened back as a workbook
@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pages: "multiple CSV files" format also saves and loads `<sheet>.merges.csv`
 - `<spreadsheet-app>` accent color (active cell, selected range, selected headers, editor, and highlighted dropdown option) is configurable via the `--spreadsheet-accent-color` CSS custom property, defaults to `#0b57d0`
 - `Spreadsheet#getUsedSize()` returns the size of the used area, from A1 to the last row and the last column with a value
+- `edit()` called in a `change` event listener is queued and runs after the event, as a separate transaction with its own `change` event; it throws if listeners keep calling it for more than 100 events in a row (likely an infinite loop)
+- `undo()` and `redo()` never throw, they return `false` when called inside the `edit()` callback or a `change` event listener
 - `edit(callback, { mergePreviousUndo: true })` merges the transaction with the previous one in the undo history, so `undo()` and `redo()` revert and re-apply them together
 
 ### Changed

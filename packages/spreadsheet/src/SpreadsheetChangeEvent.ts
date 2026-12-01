@@ -1,9 +1,11 @@
 import type { Spreadsheet, SpreadsheetChange } from './Spreadsheet.ts';
 
 /**
- * Dispatched once per `Spreadsheet#edit()` transaction, with all of its changes in order.
+ * Dispatched once per `Spreadsheet#edit()` transaction (and per undo or redo), with all of its changes in order, before
+ * they are applied: the spreadsheet is still as it was.
  *
- * Cancelable: calling `preventDefault()` reverts the changes, as if nothing had happened.
+ * Cancelable: calling `preventDefault()` prevents the changes from being applied, as if nothing had happened.
+ * Otherwise, they are applied after all listeners are called.
  */
 class SpreadsheetChangeEvent extends Event {
   readonly changes: readonly SpreadsheetChange[];

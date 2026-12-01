@@ -6,7 +6,7 @@ import type { CellFormatting, CellValue } from './Spreadsheet.ts';
 import { Spreadsheet } from './Spreadsheet.ts';
 import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
 import { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';
-import changeEventUndo from './private/changeEventUndo.ts';
+import changeCommitted from './private/changeCommitted.ts';
 import mathRandomString from './private/mathRandomString.ts';
 
 type RowSlot = { element: HTMLElement; header: HTMLElement; cells: HTMLElement[]; row: number };
@@ -403,22 +403,21 @@ class SpreadsheetApp extends HTMLElement {
   #dropdown!: HTMLElement;
 
   /**
-   * Re-renders what a transaction changed.
+   * Re-dispatches the `change` event on the element, before the changes are applied, so they can be canceled.
    */
   #handleChange = (event: Event) => {
     const { changes, load, spreadsheet } = event as SpreadsheetChangeEvent;
 
-    if (!this.dispatchEvent(new SpreadsheetChangeEvent('change', { bubbles: true, changes, load, spreadsheet }))) {
-      // Canceled, the spreadsheet reverts the changes. Re-render in case a cell was showing the canceled edit.
+    this.dispatchEvent(new SpreadsheetChangeEvent('change', { bubbles: true, changes, load, spreadsheet })) ||
       event.preventDefault();
-      this.#contentDirty = true;
-      this.#scheduleRender();
+  };
 
-      return;
-    }
-
+  /**
+   * Re-renders what a transaction changed, after its changes are applied.
+   */
+  #handleChangeCommitted = ({ changes, load }: SpreadsheetChangeEvent, isEdit: boolean) => {
     // Undo or redo discards the pending edit.
-    !load && !changeEventUndo.has(event) && this.#cancelEdit();
+    !load && !isEdit && this.#cancelEdit();
 
     for (const change of changes) {
       if (change.type === 'value') {
@@ -494,6 +493,8 @@ class SpreadsheetApp extends HTMLElement {
     const spreadsheet = this.#spreadsheet;
 
     spreadsheet.addEventListener('change', this.#handleChange);
+    changeCommitted.get(spreadsheet)?.add(this.#handleChangeCommitted) ??
+      changeCommitted.set(spreadsheet, new Set([this.#handleChangeCommitted]));
     spreadsheet.addEventListener('selectionchange', this.#handleSelectionChange);
     spreadsheet.addEventListener('columnwidthchange', this.#handleColumnWidthChange);
 
