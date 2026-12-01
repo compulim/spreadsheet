@@ -2184,7 +2184,8 @@ class SpreadsheetApp extends HTMLElement {
     }
 
     const dataRows = values.length;
-    const dataColumns = Math.max(...values.map(row => row.length));
+    // Not spreading into `Math.max()`, which overflows the call stack when pasting many rows.
+    const dataColumns = values.reduce((max, row) => Math.max(max, row.length), 0);
     const { left, top, right, bottom } = this.#spreadsheet.selection.range;
     const selectedRows = bottom - top + 1;
     const selectedColumns = right - left + 1;
