@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pages: "Allow empty value" checkbox in the "Allowed values" dialog
 - The `change` event (`SpreadsheetChangeEvent`) is cancelable: calling `preventDefault()` reverts the transaction (including undo and redo) and keeps it out of the undo history, as if nothing had happened, also when called on the event re-dispatched by `<spreadsheet-app>` or the workbook
 - Pages: the "Lock" toggle is renamed to "Freeze panes", and frozen cells are protected by calling `preventDefault()` on the `change` event, which also cancels formatting, borders, and undo/redo of frozen cells
+- `toCSV({ multiple: true })` serializes into multiple CSV files (`{ values, formattings, borders, allowedValues }`): formattings as JSON (e.g. `{"bold":true,"italic":true}`), borders as sides separated by a space (e.g. `top left`) and allowed values as a JSON array (e.g. `["","abc",123,true]`); `Spreadsheet.fromCSV()` and `edit.loadCSV()` accept the same object
+- Pages: "Save sheet" and "Save workbook" toolbar menus can save in "multiple CSV files" format (`<sheet>.csv`, `<sheet>.formattings.csv`, `<sheet>.borders.csv` and `<sheet>.allowedValues.csv` in a ZIP file), which can be opened back as a workbook
 - `<spreadsheet-app>` accent color (active cell, selected range, selected headers, editor, and highlighted dropdown option) is configurable via the `--spreadsheet-accent-color` CSS custom property, defaults to `#0b57d0`
 
 ### Changed

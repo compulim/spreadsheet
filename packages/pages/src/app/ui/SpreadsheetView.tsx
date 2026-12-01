@@ -8,7 +8,9 @@ import { parseHighlight, stringifyHighlight } from '../highlight.ts';
 import { HIGHLIGHTS } from '../highlights.ts';
 import { inferValue } from '../inferValue.ts';
 import { cellsToPNG } from '../printCells.ts';
+import { toCSVZipEntries } from '../workbook/private/csvZipEntries.ts';
 import type { Workbook } from '../workbook/Workbook.ts';
+import { createZip } from '../zip.ts';
 import { AllowedValuesDialog } from './AllowedValuesDialog.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import { useWorkbookContext } from './WorkbookProvider.tsx';
@@ -106,8 +108,8 @@ function isSelectionMerged(spreadsheet: Spreadsheet) {
 type SpreadsheetViewProps = {
   /** Called when the user asks to open a file. */
   onOpen: () => void;
-  /** Called when the user asks to save the workbook. */
-  onSaveZip: () => void;
+  /** Called when the user asks to save the workbook, `multiple` to save in "multiple CSV files" format. */
+  onSaveZip: (multiple: boolean) => void;
   /** The workbook containing `spreadsheet`. */
   workbook: Workbook;
   /** The spreadsheet to show and edit. */
@@ -211,11 +213,14 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
     return () => setSpreadsheetJSON(activeSpreadsheet, element.spreadsheet.toJSON());
   }, [activeSpreadsheet, element, getSpreadsheetJSON, setSpreadsheetJSON]);
 
-  const saveZip = useCallback(() => {
-    // Saves to the provider first, so the ZIP includes the latest changes of this spreadsheet.
-    activeSpreadsheet && setSpreadsheetJSON(activeSpreadsheet, element.spreadsheet.toJSON());
-    onSaveZip();
-  }, [activeSpreadsheet, element, onSaveZip, setSpreadsheetJSON]);
+  const saveZip = useCallback(
+    (multiple: boolean) => {
+      // Saves to the provider first, so the ZIP includes the latest changes of this spreadsheet.
+      activeSpreadsheet && setSpreadsheetJSON(activeSpreadsheet, element.spreadsheet.toJSON());
+      onSaveZip(multiple);
+    },
+    [activeSpreadsheet, element, onSaveZip, setSpreadsheetJSON]
+  );
 
   useEffect(() => {
     element.toggleAttribute('locked', freezePanes);
@@ -306,13 +311,30 @@ function SpreadsheetView({ onOpen, onSaveZip, workbook, spreadsheet: activeSprea
     [element, refresh]
   );
 
-  const saveCSV = useCallback(() => {
-    // Byte order mark so Excel recognizes the file as UTF-8.
-    download(
-      new Blob(['\ufeff', element.spreadsheet.toCSV()], { type: 'text/csv' }),
-      `${workbook.getSpreadsheetName(activeSpreadsheet!)}.csv`
-    );
-  }, [activeSpreadsheet, element, workbook]);
+  const saveCSV = useCallback(
+    async (multiple: boolean) => {
+      const name = workbook.getSpreadsheetName(activeSpreadsheet!)!;
+
+      if (!multiple) {
+        // Byte order mark so Excel recognizes the file as UTF-8.
+        download(new Blob(['\ufeff', element.spreadsheet.toCSV()], { type: 'text/csv' }), `${name}.csv`);
+
+        return;
+      }
+
+      try {
+        download(
+          new Blob([(await createZip(toCSVZipEntries(name, element.spreadsheet, true))) as BlobPart], {
+            type: 'application/zip'
+          }),
+          `${name}.zip`
+        );
+      } catch (error) {
+        alert(`Failed to save sheet: ${(error as Error).message}`);
+      }
+    },
+    [activeSpreadsheet, element, workbook]
+  );
 
   const printSelection = useCallback(async () => {
     const spreadsheet = element.spreadsheet;
