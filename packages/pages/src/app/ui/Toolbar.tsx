@@ -9,7 +9,7 @@ import {
   ListUnorderedIcon,
   NumberIcon,
   RedoIcon,
-  SquareIcon,
+  SplitViewIcon,
   StrikethroughIcon,
   TableIcon,
   TypographyIcon,
@@ -206,7 +206,7 @@ function Toolbar({
           <ActionBar.Group>
             <ActionBar.Menu
               aria-label="Border"
-              icon={SquareIcon}
+              icon={TableIcon}
               items={BORDERS.map(({ preset, label }) => ({ label, onClick: () => actions.setBorder(preset) }))}
               returnFocusRef={returnFocusRef}
               // ActionBar.Menu does not inherit the size of ActionBar, a taller button makes every item overflow.
@@ -216,7 +216,7 @@ function Toolbar({
               aria-label="Merge"
               aria-pressed={state.merged}
               description="Merge the selected cells of each row, click again to unmerge (Ctrl+M)"
-              icon={TableIcon}
+              icon={SplitViewIcon}
               onClick={actions.merge}
             />
             <ActionBar.IconButton
