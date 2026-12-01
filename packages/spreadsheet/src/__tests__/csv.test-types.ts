@@ -16,4 +16,18 @@ const fromFiles: Spreadsheet = Spreadsheet.fromCSV({ values: 'a,b', borders: 'to
 // @ts-expect-error Type 'number' is not assignable to type 'string'.
 Spreadsheet.fromCSV({ values: 1 });
 
-export { files, filesAsString, filesOrValues, fromFiles, fromValues, values, valuesWithFalse };
+const fromFilesWithColumnWidths: Spreadsheet = Spreadsheet.fromCSV({ values: 'a,b', columnWidths: '100,50' });
+
+// @ts-expect-error Property 'values' is missing in type '{ borders: string; }'
+Spreadsheet.fromCSV({ borders: 'top' });
+
+export {
+  files,
+  filesAsString,
+  filesOrValues,
+  fromFiles,
+  fromFilesWithColumnWidths,
+  fromValues,
+  values,
+  valuesWithFalse
+};

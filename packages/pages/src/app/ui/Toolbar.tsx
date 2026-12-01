@@ -128,7 +128,8 @@ function Toolbar({
               items={[
                 { label: 'As CSV file (values only)', onClick: () => actions.saveCSV(false) },
                 {
-                  label: 'As multiple CSV files (values, formattings, borders and allowed values) in a ZIP file',
+                  label:
+                    'As multiple CSV files (values, formattings, borders, allowed values and column widths) in a ZIP file',
                   onClick: () => actions.saveCSV(true)
                 }
               ]}
@@ -141,7 +142,8 @@ function Toolbar({
               items={[
                 { label: 'As CSV files (values only) in a ZIP file', onClick: () => actions.saveZip(false) },
                 {
-                  label: 'As multiple CSV files (values, formattings, borders and allowed values) in a ZIP file',
+                  label:
+                    'As multiple CSV files (values, formattings, borders, allowed values and column widths) in a ZIP file',
                   onClick: () => actions.saveZip(true)
                 }
               ]}
