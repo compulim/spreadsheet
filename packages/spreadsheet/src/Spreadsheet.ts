@@ -1,4 +1,5 @@
-import { formatValue, parseCSV, stringifyCSV } from './csv.ts';
+import { formatValue, parseCSV, parseDelimited, stringifyCSV } from './csv.ts';
+import { getColumnName } from './getColumnName.ts';
 import { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
 import { SpreadsheetHistory } from './SpreadsheetHistory.ts';
 import { type CellPosition, type CellRange, SpreadsheetSelection } from './SpreadsheetSelection.ts';
@@ -215,9 +216,11 @@ type SpreadsheetEdit = {
   /**
    * Loads values from CSV, starting at A1.
    *
-   * @param text CSV text.
+   * Alternatively, loads from multiple CSV files, as returned by `toCSV({ multiple: true })`. Every file is optional.
+   *
+   * @param textOrFiles CSV text of values, or multiple CSV files.
    */
-  loadCSV(text: string): void;
+  loadCSV(textOrFiles: string | SpreadsheetCSVFilesInput): void;
   /**
    * Replaces the content with an object returned by `toJSON()`.
    *
@@ -225,6 +228,25 @@ type SpreadsheetEdit = {
    */
   loadJSON(json: unknown): void;
 };
+
+/**
+ * Multiple CSV files of a spreadsheet, as returned by `toCSV({ multiple: true })`. Every file starts at A1 and is empty
+ * (`''`) if there is nothing to save.
+ *
+ * - `values`: cell values, same as `toCSV()`.
+ * - `formattings`: formatting of each cell as JSON, with only properties which are set, e.g.
+ *   `{"bold":true,"italic":true}`.
+ * - `borders`: borders of each cell, separated by a space, in the order of `top right bottom left`, e.g. `top left`.
+ * - `allowedValues`: allowed values of each cell as a JSON array, e.g. `["abc",123,true]`, or `["","abc"]` if the
+ *   cell can be empty.
+ */
+type SpreadsheetCSVFiles = { values: string; formattings: string; borders: string; allowedValues: string };
+/** Multiple CSV files to load, every file is optional. */
+type SpreadsheetCSVFilesInput = Partial<Readonly<SpreadsheetCSVFiles>>;
+type ToCSVInit = { multiple?: boolean | undefined };
+
+const BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+const CSV_FILE_NAMES = ['values', 'formattings', 'borders', 'allowedValues'] as const;
 
 const NUMBER_FORMATS = ['currency', 'date', 'datetime', 'duration', 'percent'] as const;
 
@@ -1313,35 +1335,153 @@ class Spreadsheet extends EventTarget {
   }
 
   /**
-   * Serializes the spreadsheet into CSV.
+   * Serializes the values of the spreadsheet into CSV.
+   *
+   * With `{ multiple: true }`, serializes into multiple CSV files: values, formattings, borders and allowed values (see
+   * `SpreadsheetCSVFiles`). Merged cells and column widths are not included.
    */
-  toCSV(): string {
+  toCSV(init?: { multiple?: false | undefined }): string;
+  toCSV(init: { multiple: true }): SpreadsheetCSVFiles;
+  toCSV(init?: ToCSVInit): string | SpreadsheetCSVFiles;
+  toCSV({ multiple }: ToCSVInit = {}): string | SpreadsheetCSVFiles {
     const { width, height } = this.#getUsedSize();
+    const values = width && height ? stringifyCSV(this.getValues(0, 0, width, height)) : '';
 
-    return width && height ? stringifyCSV(this.getValues(0, 0, width, height)) : '';
+    if (!multiple) {
+      return values;
+    }
+
+    return {
+      values,
+      formattings: this.#stringifyCSVOf(this.#formattings, (x, y) => {
+        const formatting = toCellFormatting(this.#formattings.get(y * this.columnCount + x) || DEFAULT_FORMATTING);
+        const entries = Object.entries(formatting).filter(([, value]) => value !== false && value !== undefined);
+
+        return entries.length ? JSON.stringify(Object.fromEntries(entries)) : '';
+      }),
+      borders: this.#stringifyCSVOf(this.#borders, (x, y) => {
+        const border = this.getBorder(x, y);
+
+        return BORDER_SIDES.filter(side => border[side]).join(' ');
+      }),
+      allowedValues: this.#stringifyCSVOf(this.#allowedValues, (x, y) => {
+        const allowedValues = this.#allowedValues.get(y * this.columnCount + x);
+
+        return allowedValues ? JSON.stringify(allowedValues) : '';
+      })
+    };
   }
 
   /**
-   * Creates a spreadsheet from CSV.
+   * Serializes into CSV, from A1 to the last cell stored in the map (keyed by `y * columnCount + x`).
    */
-  static fromCSV(text: string): Spreadsheet {
+  #stringifyCSVOf(map: Map<number, unknown>, getText: (x: number, y: number) => string): string {
+    let width = 0;
+    let height = 0;
+
+    for (const key of map.keys()) {
+      width = Math.max(width, (key % this.columnCount) + 1);
+      height = Math.max(height, Math.floor(key / this.columnCount) + 1);
+    }
+
+    const rows: CellValue[][] = [];
+
+    for (let y = 0; y < height; y++) {
+      const row: CellValue[] = [];
+
+      for (let x = 0; x < width; x++) {
+        row.push(getText(x, y));
+      }
+
+      rows.push(row);
+    }
+
+    return stringifyCSV(rows);
+  }
+
+  /**
+   * Creates a spreadsheet from CSV, or from multiple CSV files as returned by `toCSV({ multiple: true })`.
+   */
+  static fromCSV(textOrFiles: string | SpreadsheetCSVFilesInput): Spreadsheet {
     const spreadsheet = new Spreadsheet();
 
-    spreadsheet.edit(edit => edit.loadCSV(text));
+    spreadsheet.edit(edit => edit.loadCSV(textOrFiles));
 
     return spreadsheet;
   }
 
   /**
-   * Loads values from CSV into this spreadsheet. The `change` event of the transaction has `load` set to `true`, as
-   * loading is not meant to be undoable.
+   * Loads values from CSV, or multiple CSV files, into this spreadsheet. The `change` event of the transaction has
+   * `load` set to `true`, as loading is not meant to be undoable. Cells outside of this spreadsheet are ignored.
+   *
+   * Values are loaded first, so formattings of empty cells are ignored. Borders and allowed values are only added, and
+   * the values of cells are kept as-is, even if not one of the allowed values.
    */
-  #loadCSV(text: string): void {
+  #loadCSV(textOrFiles: string | SpreadsheetCSVFilesInput): void {
+    const files: SpreadsheetCSVFilesInput = typeof textOrFiles === 'string' ? { values: textOrFiles } : textOrFiles;
+
+    if (!files || typeof files !== 'object') {
+      throw new TypeError('CSV must be a string or an object of CSV files.');
+    }
+
+    for (const name of CSV_FILE_NAMES) {
+      if (files[name] !== undefined && typeof files[name] !== 'string') {
+        throw new TypeError(`CSV file "${name}" must be a string.`);
+      }
+    }
+
     // CSV rows may have different lengths, set them row by row.
-    parseCSV(text)
+    parseCSV(files.values || '')
       .slice(0, this.rowCount)
       .forEach((row, y) => row.length && this.#setValues(0, y, [row]));
+
+    this.#forEachCSVCell(files.formattings, 'formatting', (x, y, text) =>
+      this.#setFormatting(x, y, JSON.parse(text) as FormattingInput)
+    );
+
+    this.#forEachCSVCell(files.borders, 'border', (x, y, text) => {
+      for (const side of text.split(/\s+/u)) {
+        if (side === 'top' || side === 'left') {
+          this.#setStoredEdge(x, y, side, true);
+        } else if (side === 'right') {
+          x + 1 < this.columnCount && this.#setStoredEdge(x + 1, y, 'left', true);
+        } else if (side === 'bottom') {
+          y + 1 < this.rowCount && this.#setStoredEdge(x, y + 1, 'top', true);
+        } else {
+          throw new TypeError(`Border must be any of "top", "right", "bottom" or "left", got "${side}".`);
+        }
+      }
+    });
+
+    this.#forEachCSVCell(files.allowedValues, 'allowed values', (x, y, text) =>
+      this.#setAllowedValues(x, y, JSON.parse(text))
+    );
+
     (this.#transaction as { load: boolean }).load = true;
+  }
+
+  /**
+   * Calls `fn` with the trimmed text of every non-empty cell of the CSV, ignoring cells outside of the spreadsheet.
+   * Errors thrown by `fn` are rethrown as `TypeError` with the name of the cell.
+   */
+  #forEachCSVCell(text: string | undefined, name: string, fn: (x: number, y: number, text: string) => void): void {
+    parseDelimited(text || '', ',')
+      .slice(0, this.rowCount)
+      .forEach((row, y) =>
+        row.slice(0, this.columnCount).forEach((cellText, x) => {
+          cellText = cellText.trim();
+
+          if (cellText) {
+            try {
+              fn(x, y, cellText);
+            } catch (error) {
+              throw new TypeError(`Invalid ${name} at ${getColumnName(x)}${y + 1}: ${(error as Error).message}`, {
+                cause: error
+              });
+            }
+          }
+        })
+      );
   }
 
   /**
@@ -1659,8 +1799,11 @@ export {
   type FormattingUpdater,
   Spreadsheet,
   type SpreadsheetChange,
+  type SpreadsheetCSVFiles,
+  type SpreadsheetCSVFilesInput,
   type SpreadsheetEdit,
   type SpreadsheetJSON,
   type SpreadsheetRedo,
-  type SpreadsheetUndo
+  type SpreadsheetUndo,
+  type ToCSVInit
 };

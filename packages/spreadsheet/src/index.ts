@@ -22,10 +22,13 @@ export {
   type FormattingUpdater,
   Spreadsheet,
   type SpreadsheetChange,
+  type SpreadsheetCSVFiles,
+  type SpreadsheetCSVFilesInput,
   type SpreadsheetEdit,
   type SpreadsheetJSON,
   type SpreadsheetRedo,
-  type SpreadsheetUndo
+  type SpreadsheetUndo,
+  type ToCSVInit
 } from './Spreadsheet.ts';
 export { SpreadsheetApp } from './SpreadsheetApp.ts';
 export { SpreadsheetChangeEvent } from './SpreadsheetChangeEvent.ts';
