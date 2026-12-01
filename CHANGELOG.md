@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `toCSV({ multiple: true })` serializes into multiple CSV files (`{ values, formattings, borders, allowedValues }`): formattings as JSON (e.g. `{"bold":true,"italic":true}`), borders as sides separated by a space (e.g. `top left`) and allowed values as a JSON array (e.g. `["","abc",123,true]`); `Spreadsheet.fromCSV()` and `edit.loadCSV()` accept the same object
 - Pages: "Save sheet" and "Save workbook" toolbar menus can save in "multiple CSV files" format (`<sheet>.csv`, `<sheet>.formattings.csv`, `<sheet>.borders.csv` and `<sheet>.allowedValues.csv` in a ZIP file), which can be opened back as a workbook
 - `<spreadsheet-app>` accent color (active cell, selected range, selected headers, editor, and highlighted dropdown option) is configurable via the `--spreadsheet-accent-color` CSS custom property, defaults to `#0b57d0`
+- `Spreadsheet#getUsedSize()` returns the size of the used area, from A1 to the last row and the last column with a value
 
 ### Changed
 
@@ -30,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `edit.setValues()` and `edit.setFormattings()` take the size of the range from the 2D array, which must have at least one row and one column, and all rows of the same length, otherwise a `TypeError` (jagged or not a 2D array) or `RangeError` (empty) is thrown
 - `edit.setBorder()` takes the range as arguments: `setBorder(x, y, width, height, edges, value?)`, instead of `setBorder({ x?, y?, width?, height? }, edges, value?)`; pass `Infinity` as `width`/`height` to span to the end of the rows/columns, `x`/`y` can be `undefined` only when `width`/`height` is `Infinity`
 - `width` and `height` must be integers >= 1 in `getValues()`, `getFormattings()`, `getMerges()`, `edit.setValues()`, `edit.setFormattings()`, `edit.setBorder()` and `edit.mergeCells()`, otherwise a `RangeError` is thrown; `getValues()` and `getFormattings()` no longer return an empty array for an empty range
+- `<spreadsheet-app>`: Ctrl+End jumps to the last used row and column (Ctrl+Shift+End selects up to it), instead of the last cell of the spreadsheet
+- `<spreadsheet-app>`: copy and cut only include cells up to the last used row and column, e.g. after Ctrl+A
 
 ### Removed
 
@@ -39,3 +42,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The native `change` event of the internal cell editor no longer leaks out of `<spreadsheet-app>` (it only fired when more than one character was typed)
 - Entering edit mode (e.g. F2) no longer shifts the cell content down by 1px, or to the vertical center of a merged cell
+- Pages: selecting all cells (Ctrl+A) no longer takes seconds, the toolbar only checks cells up to the last used row and column
+- `<spreadsheet-app>`: clearing a large selection (e.g. Ctrl+A, then Delete) is faster, cells after the last used row and column are skipped

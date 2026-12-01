@@ -883,7 +883,14 @@ class SpreadsheetApp extends HTMLElement {
       return this.#getColumnWidth(column);
     }
 
-    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    // The sample cell may carry its own bold/italic formatting, use the unformatted font as the base.
+    const baseFontStyle = sample.classList.contains('grid__cell--italic') ? 'normal' : style.fontStyle;
+    const baseFontWeight = sample.classList.contains('grid__cell--bold') ? 'normal' : style.fontWeight;
+    const setFont = (bold: boolean, italic: boolean) => {
+      context.font = `${italic ? 'italic' : baseFontStyle} ${bold ? 'bold' : baseFontWeight} ${style.fontSize} ${style.fontFamily}`;
+    };
+
+    setFont(false, false);
 
     let width = context.measureText(getColumnName(column)).width;
 
@@ -899,8 +906,8 @@ class SpreadsheetApp extends HTMLElement {
       }
 
       const value = merge ? this.#spreadsheet.getValue(merge.x, row) : values[row]![0];
-      const format = (merge ? this.#spreadsheet.getFormattings(merge.x, row, 1, 1)[0]![0] : formattings[row]![0])!
-        .format;
+      const formatting = (merge ? this.#spreadsheet.getFormattings(merge.x, row, 1, 1)[0]![0] : formattings[row]![0])!;
+      const { format } = formatting;
       let otherColumnsWidth = 0;
 
       if (merge) {
@@ -919,6 +926,8 @@ class SpreadsheetApp extends HTMLElement {
             : formatted;
 
       if (text) {
+        setFont(!!formatting.bold, !!formatting.italic);
+
         for (const line of text.split('\n')) {
           width = Math.max(width, context.measureText(line).width - otherColumnsWidth);
         }
@@ -1562,7 +1571,18 @@ class SpreadsheetApp extends HTMLElement {
         break;
 
       case 'End':
-        delta = [this.#columnCount - 1 - column, ctrlKey ? this.#rowCount - 1 - row : 0];
+        if (ctrlKey) {
+          // Ctrl+End jumps to the last used row and column (the bottom-right cell of the used area), same as Excel.
+          const { width, height } = this.#spreadsheet.getUsedSize();
+          const last = { column: Math.max(0, width - 1), row: Math.max(0, height - 1) };
+
+          event.preventDefault();
+          shiftKey ? this.#select(this.#spreadsheet.selection.activeCell, last) : this.#select(last);
+
+          return;
+        }
+
+        delta = [this.#columnCount - 1 - column, 0];
         break;
 
       case 'Enter':
@@ -1814,12 +1834,12 @@ class SpreadsheetApp extends HTMLElement {
   }
 
   /**
-   * Returns the columns to resize when resizing a column: all selected columns if the column is part of a whole-column selection, otherwise only the column.
+   * Returns the columns to resize when resizing a column: all columns spanned by the selection if the column is part of it, otherwise only the column.
    */
   #columnsToResize(column: number): number[] {
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, right } = this.#spreadsheet.selection.range;
 
-    if (top === 0 && bottom === this.#rowCount - 1 && column >= left && column <= right) {
+    if (column >= left && column <= right) {
       return Array.from({ length: right - left + 1 }, (_, index) => left + index);
     }
 
@@ -1996,31 +2016,46 @@ class SpreadsheetApp extends HTMLElement {
   #clearSelection() {
     const spreadsheet = this.#spreadsheet;
 
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
-    let skipped = false;
+    const { left, top } = this.#spreadsheet.selection.range;
+    // Cells after the last used row/column are already empty, skip them so clearing a large selection is fast.
+    const { right, bottom } = this.#clipToUsedArea(this.#spreadsheet.selection.range);
 
     spreadsheet.edit(edit => {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
-          if (this.#isEditable(column, row)) {
-            this.#isAllowed(column, row, '') && edit.setValues(column, row, [['']]);
-          } else {
-            skipped = true;
-          }
+          this.#isEditable(column, row) && this.#isAllowed(column, row, '') && edit.setValues(column, row, [['']]);
         }
       }
     });
 
-    skipped && this.dispatchEvent(new CustomEvent('lockedit', { detail: this.#spreadsheet.selection.activeCell }));
+    // Locked cells are the leading rows and columns, the selection has locked cells if its top-left cell is locked.
+    !this.#isEditable(left, top) &&
+      this.dispatchEvent(new CustomEvent('lockedit', { detail: this.#spreadsheet.selection.activeCell }));
   }
 
   // #endregion
 
   // #region Clipboard
 
+  /**
+   * Returns the range clipped to the used area (from A1 to the last used row/column), keeping at least its top-left
+   * cell, so empty cells after the last used row/column are skipped.
+   */
+  #clipToUsedArea({ left, top, right, bottom }: CellRange): CellRange {
+    const { width, height } = this.#spreadsheet.getUsedSize();
+
+    return {
+      left,
+      top,
+      right: Math.max(left, Math.min(right, width - 1)),
+      bottom: Math.max(top, Math.min(bottom, height - 1))
+    };
+  }
+
+  /** Returns values of the selection, up to the last used row/column. */
   #getSelectedValues(): CellValue[][] {
     const spreadsheet = this.#spreadsheet;
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, top, right, bottom } = this.#clipToUsedArea(this.#spreadsheet.selection.range);
 
     const values: CellValue[][] = [];
 
@@ -2046,8 +2081,9 @@ class SpreadsheetApp extends HTMLElement {
 
     event.preventDefault();
 
+    // Only copies up to the last used row/column, e.g. after selecting all cells.
     const values = this.#getSelectedValues();
-    const { left, top, right, bottom } = this.#spreadsheet.selection.range;
+    const { left, top, right, bottom } = this.#clipToUsedArea(this.#spreadsheet.selection.range);
     // Formatting (excluding borders) is embedded in the HTML flavor only, so plain text editors get plain values.
     const formattings = this.#spreadsheet.getFormattings(left, top, right - left + 1, bottom - top + 1);
 

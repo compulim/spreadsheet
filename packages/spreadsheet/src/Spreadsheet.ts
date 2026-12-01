@@ -764,8 +764,11 @@ class Spreadsheet extends EventTarget {
     this.#record({ type: 'value', x, y, value, previousValue });
   }
 
-  /** Size of the used area, from A1 to the last used row/column. */
-  #getUsedSize(): { width: number; height: number } {
+  /**
+   * Returns the size of the used area, from A1 to the last row and the last column with a value (the bottom-right
+   * cell of the used area may be empty). Returns `{ width: 0, height: 0 }` if the spreadsheet has no values.
+   */
+  getUsedSize(): { width: number; height: number } {
     let height = 0;
     let width = 0;
 
@@ -1344,7 +1347,7 @@ class Spreadsheet extends EventTarget {
   toCSV(init: { multiple: true }): SpreadsheetCSVFiles;
   toCSV(init?: ToCSVInit): string | SpreadsheetCSVFiles;
   toCSV({ multiple }: ToCSVInit = {}): string | SpreadsheetCSVFiles {
-    const { width, height } = this.#getUsedSize();
+    const { width, height } = this.getUsedSize();
     const values = width && height ? stringifyCSV(this.getValues(0, 0, width, height)) : '';
 
     if (!multiple) {
@@ -1562,7 +1565,7 @@ class Spreadsheet extends EventTarget {
       left && this.#setStoredEdge(x, y, 'left', false);
     }
 
-    const { width, height } = this.#getUsedSize();
+    const { width, height } = this.getUsedSize();
 
     width && height && this.#setValues(0, 0, width, height, () => '');
 
