@@ -1045,6 +1045,15 @@ class SpreadsheetApp extends HTMLElement {
         content.textContent = text;
       }
 
+      // Content of a tall merged cell is centered vertically.
+      const paddingTop = height
+        ? `${Math.max(0, ((merge!.height - text.split('\n').length) * this.#rowHeight) / 2)}px`
+        : '';
+
+      if (cell.style.paddingTop !== paddingTop) {
+        cell.style.paddingTop = paddingTop;
+      }
+
       if (cell.dataset['type'] !== type) {
         cell.dataset['type'] = type;
       }
@@ -1917,7 +1926,6 @@ class SpreadsheetApp extends HTMLElement {
 
     style.width = `${this.#columnOffset(end.column + 1) - this.#columnOffset(column)}px`;
     style.height = `${(end.row - row + 1) * this.#rowHeight}px`;
-    style.setProperty('--grid-editor-extra-height', `${(end.row - row) * this.#rowHeight}px`);
   }
 
   #commitEdit() {
