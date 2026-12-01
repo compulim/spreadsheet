@@ -185,6 +185,9 @@ class SpreadsheetApp extends HTMLElement {
   /** Text typed in the editor to filter the dropdown, empty to show all allowed values. */
   #dropdownFilter = '';
 
+  /** Whether an undo or redo is being applied, which discards the pending edit. */
+  #discardEdit = false;
+
   /** Whether the editor is open, and whether arrow keys should commit ("enter" mode) or move the caret ("edit" mode). */
   #editMode = '' as '' | 'enter' | 'edit';
 
@@ -431,8 +434,10 @@ class SpreadsheetApp extends HTMLElement {
     ) {
       event.preventDefault();
     } else if (inputType !== 'edit') {
-      // Undo or redo discards the pending edit, instead of committing it when the selection changes.
-      this.#cancelEdit();
+      // Undo or redo discards the pending edit, instead of committing it when the selection changes. It may still be
+      // canceled by later listeners, so the edit is only discarded once applied, i.e. on `selectionchange` or `input`.
+      this.#discardEdit = true;
+      queueMicrotask(() => (this.#discardEdit = false));
     }
   };
 
@@ -441,6 +446,11 @@ class SpreadsheetApp extends HTMLElement {
    */
   #handleInput = (event: Event) => {
     const { changes, inputType, load, spreadsheet } = event as SpreadsheetInputEvent;
+
+    if (this.#discardEdit) {
+      this.#discardEdit = false;
+      this.#cancelEdit();
+    }
 
     for (const change of changes) {
       if (change.type === 'value') {
@@ -477,7 +487,13 @@ class SpreadsheetApp extends HTMLElement {
     if (!this.#settingSelection) {
       const { activeCell, focus } = this.#spreadsheet.selection;
 
-      this.#editMode && this.#commitEdit();
+      if (this.#discardEdit) {
+        this.#discardEdit = false;
+        this.#cancelEdit();
+      } else {
+        this.#editMode && this.#commitEdit();
+      }
+
       this.#focus = focus;
       this.#preferred = activeCell;
       this.#scrollIntoView(focus);
